@@ -11,8 +11,8 @@ from tools.check_publication import _decode_git_output
 @pytest.mark.parametrize(
     ("platform", "environment", "expected"),
     [
-        ("win32", {"APPDATA": "C:/Users/test/AppData/Roaming"},
-         Path("C:/Users/test/AppData/Roaming/OpenHeadMouse/fitts_settings.json")),
+        ("win32", {"APPDATA": "C:/Users/user/AppData/Roaming"},
+         Path("C:/Users/user/AppData/Roaming/OpenHeadMouse/fitts_settings.json")),
         ("darwin", {}, Path("/home/test/Library/Application Support/OpenHeadMouse/fitts_settings.json")),
         ("linux", {"XDG_CONFIG_HOME": "/home/test/.config"},
          Path("/home/test/.config/OpenHeadMouse/fitts_settings.json")),

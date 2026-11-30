@@ -15,10 +15,15 @@ Executables and `*-setup.exe` installers are written to `dist`. Generated specs 
 definitions go under `build/local-release`, leaving existing root-level specs untouched.
 The script downloads missing pinned model assets, verifies their SHA-256 hashes,
 exports dependency versions and discovered licence files, and smoke-tests each EXE
-without starting tracking or clicking. It also writes checksums and a notices ZIP.
+without starting tracking or clicking. Frozen HeadMouse smoke tests also verify and load
+both bundled OpenSeeFace models using ONNX Runtime without downloading them.
+It also writes checksums and a notices ZIP.
 
 By default, the script uses `.venv\Scripts\python.exe` if present, otherwise `python` on PATH.
 Use `-Python "C:\path\to\python.exe"` or `-Iscc "C:\path\to\ISCC.exe"` to override the tools.
 It does not install Python dependencies. Installers are unsigned. Single-file binary
 publication is deferred pending the [LGPL/model review](../THIRD_PARTY_NOTICES.md).
+
+The shared default configuration does not contain a recordings folder. Choose one
+in the application when prompted; existing recordings are not moved or deleted.
 

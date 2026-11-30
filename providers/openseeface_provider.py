@@ -158,6 +158,16 @@ def ensure_models(model_dir: str | os.PathLike, model: int) -> tuple[Path, Path]
     return paths[0], paths[1]
 
 
+def verify_bundled_models() -> None:
+    """Verify and load the default models without downloading missing assets."""
+    directory = _resolve_model_dir("models/openseeface")
+    for name in (_DETECTION_MODEL, f"lm_model{BUNDLED_MODEL}_opt.onnx"):
+        path = directory / name
+        if not path.is_file():
+            raise FileNotFoundError(f"Bundled OpenSeeFace model is missing: {path}")
+    _CameraPoseEstimator(*ensure_models(directory, BUNDLED_MODEL))
+
+
 class _CameraPoseEstimator:
     """Single-face port of OpenSeeFace's detection, landmark and PnP stages."""
 

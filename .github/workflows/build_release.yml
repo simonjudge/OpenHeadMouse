@@ -126,12 +126,16 @@ jobs:
                 PYINSTALLER_ARGS+=(
                   --add-data "config.json;."
                   --add-data "models/face_landmarker.task;models"
+                  --add-data "models/openseeface/mnv3_detection_opt.onnx;models/openseeface"
+                  --add-data "models/openseeface/lm_model3_opt.onnx;models/openseeface"
                   --add-data "native/sony-head-tracker/archives;native/sony-head-tracker/archives"
                 )
               else
                 PYINSTALLER_ARGS+=(
                   --add-data "config.json:."
                   --add-data "models/face_landmarker.task:models"
+                  --add-data "models/openseeface/mnv3_detection_opt.onnx:models/openseeface"
+                  --add-data "models/openseeface/lm_model3_opt.onnx:models/openseeface"
                 )
               fi
               if [ "$RUNNER_OS" = "macOS" ]; then
@@ -143,6 +147,7 @@ jobs:
               PYINSTALLER_ARGS+=(
                 --hidden-import mediapipe.tasks.c
                 --collect-binaries mediapipe
+                --collect-binaries onnxruntime
               )
             fi
             if [ "$EDITION" = "full" ] || [ "$EDITION" = "session-viewer" ]; then

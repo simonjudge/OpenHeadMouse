@@ -275,7 +275,7 @@
     }
   },
   "recorder": {
-    "base_dir": "C:\\Users\\judges.BDGH\\Documents\\sessions\\SJ",
+    "base_dir": null,
     "output_dir": "sessions/",
     "format": "json"
   }

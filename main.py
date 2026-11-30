@@ -1892,10 +1892,14 @@ def main(argv=None) -> int:
     if args.smoke_test:
         from gui.headmouse_gui import HeadMouseWindow
 
-        if getattr(sys, "frozen", False) and sys.platform in ("win32", "darwin"):
-            from providers.sony.bridge import ensure_bridge
+        if getattr(sys, "frozen", False):
+            from providers.openseeface_provider import verify_bundled_models
 
-            ensure_bridge()
+            verify_bundled_models()
+            if sys.platform in ("win32", "darwin"):
+                from providers.sony.bridge import ensure_bridge
+
+                ensure_bridge()
         window = HeadMouseWindow(initial_kx=1.0, initial_ky=1.0)
         window.close()
         return 0

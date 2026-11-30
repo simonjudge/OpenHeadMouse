@@ -488,6 +488,46 @@ def test_models_are_pinned_and_verified(monkeypatch, tmp_path):
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize("present", [
+    "mnv3_detection_opt.onnx", "lm_model3_opt.onnx",
+])
+def test_bundled_model_verification_fails_without_downloading(tmp_path, monkeypatch, present):
+    (tmp_path / present).touch()
+    monkeypatch.setattr(openseeface_provider, "_resolve_model_dir", lambda _: tmp_path)
+    monkeypatch.setattr(
+        openseeface_provider, "ensure_models",
+        lambda *args: pytest.fail("missing bundled models must not be downloaded"),
+    )
+    with pytest.raises(FileNotFoundError, match="Bundled OpenSeeFace model is missing"):
+        openseeface_provider.verify_bundled_models()
+
+
+def test_bundled_model_verification_checks_and_loads_both_models(tmp_path, monkeypatch):
+    paths = (
+        tmp_path / "mnv3_detection_opt.onnx",
+        tmp_path / "lm_model3_opt.onnx",
+    )
+    for path in paths:
+        path.touch()
+    monkeypatch.setattr(openseeface_provider, "_resolve_model_dir", lambda _: tmp_path)
+    calls = []
+
+    def ensure_models(directory, model):
+        calls.append(("verify", directory, model))
+        return paths
+
+    monkeypatch.setattr(openseeface_provider, "ensure_models", ensure_models)
+    monkeypatch.setattr(
+        openseeface_provider, "_CameraPoseEstimator",
+        lambda *models: calls.append(("load", *models)),
+    )
+    openseeface_provider.verify_bundled_models()
+    assert calls == [
+        ("verify", tmp_path, openseeface_provider.BUNDLED_MODEL),
+        ("load", *paths),
+    ]
+
+
 def test_real_models_run_and_find_no_face_in_blank_frame():
     pytest.importorskip("onnxruntime")
     model_dir = openseeface_provider._resolve_model_dir("models/openseeface")

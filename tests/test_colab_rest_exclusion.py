@@ -171,7 +171,9 @@ def test_opening_control_defaults_to_one_second_and_only_updates_dependent_summa
     assert tuple(box.children[1] for box in viewer.time_exclusion_controls.children) == (
         viewer.initial_rest_exclude, viewer.head_opening_exclude,
     )
-    assert len(shown) == 1
+    assert shown == []
+    initial_view = viewer.viewer.value
+    assert 'title="Head and cursor session playback"' in initial_view
     before_playback = playback_payload(session)
     before_calibration = copy.deepcopy(session.recorder.calibration)
     before = participant_tables(viewer.summary_rows())
@@ -187,7 +189,8 @@ def test_opening_control_defaults_to_one_second_and_only_updates_dependent_summa
         assert before[table] == after[table]
     assert playback_payload(session) == before_playback
     assert session.recorder.calibration == before_calibration
-    assert len(shown) == 2  # Exclusion changes also update the embedded playback statistics.
+    assert shown == []
+    assert viewer.viewer.value != initial_view
     viewer.initial_rest_exclude.value = 1
     assert viewer.table.value == markup
     assert viewer.summary_rows()[0]["initial_rest_exclude_s"] == 1
@@ -259,8 +262,7 @@ def test_collapsed_session_tables_match_calculations_settings_and_keep_participa
     viewer.sessions = sessions
     viewer._refresh_table()
     parser = SessionDetailsParser()
-    parser.feed(viewer.table.value + viewer.fitts_table.value)
-    assert len(parser.details) == 6  # One separate session table below each participant table.
+    parser.feed(viewer.table.value + viewer.fitts_table.value + viewer.clutch_table.value)
     assert all("open" not in detail["attrs"] for detail in parser.details)
     assert "width:max-content;max-width:none;overflow-wrap:normal" in viewer.table.value
     expected = []
@@ -268,6 +270,7 @@ def test_collapsed_session_tables_match_calculations_settings_and_keep_participa
         expected.append(participant_tables(participant_rows(
             [session], viewer.exclusions, initial_rest_exclude_s=1, head_opening_exclude_s=1,
         )))
+    assert len(parser.details) == len(expected[0])
     for table_index, label in enumerate(expected[0]):
         detail = parser.details[table_index]
         assert detail["rows"][0][:2] == ["participant", "session"]
@@ -345,6 +348,7 @@ def test_recording_exclusion_exhaustion_single_sample_and_unaffected_other_scope
     shown = []
     monkeypatch.setattr("colab_session_viewer.app.display", shown.append)
     viewer._add_sessions([session])
+    initial_view = viewer.viewer.value
     playback = playback_payload(session)
     calibration = copy.deepcopy(session.recorder.calibration)
     before = participant_tables(viewer.summary_rows())
@@ -365,7 +369,8 @@ def test_recording_exclusion_exhaustion_single_sample_and_unaffected_other_scope
     assert head_range_diagnostics(session, head_opening_exclude_s=6) is None
     assert playback_payload(session) == playback
     assert session.recorder.calibration == calibration
-    assert len(shown) == 4  # Each setting change refreshes playback too.
+    assert shown == []
+    assert viewer.viewer.value != initial_view
     viewer.head_opening_exclude.value = float("nan")
     assert "Cannot calculate summaries" in viewer.table.value
     viewer.head_opening_exclude.value = 1
@@ -466,13 +471,17 @@ def test_global_target_control_is_at_top_and_refreshes_embedded_viewer_for_every
     assert children[1].value.startswith("<h3>Exclusions</h3>")
     assert children.index(viewer.analysis_exclusions) < children.index(viewer.viewer)
     assert viewer.exclusion_controls.children[1] is viewer.exclude_targets
-    assert viewer.exclusion_controls.children[0].value == "First targets per Fitts file"
+    assert "First targets per Fitts file" in viewer.exclusion_controls.children[0].value
     assert len(viewer.exclusion_controls.children) == 2  # A label and one global input.
+    initial_view = viewer.viewer.value
     viewer.exclude_targets.value = 1
     assert viewer.exclusions == {"P": 1, "Q": 1}
     assert [r["targets_analysed"] for r in viewer.summary_rows()] == [1, 1]
-    assert len(shown) == 2
-    assert '"excluded": true' in html.unescape(shown[-1]._repr_html_())
+    assert shown == []
+    assert viewer.viewer.value != initial_view
+    assert '"excluded": true' in html.unescape(viewer.viewer.value)
+    previous_view = viewer.viewer.value
     viewer.participant.value = "P"
-    assert len(shown) == 3
-    assert '"targets_analysed": 1' in html.unescape(shown[-1]._repr_html_())
+    assert shown == []
+    assert viewer.viewer.value != previous_view
+    assert '"targets_analysed": 1' in html.unescape(viewer.viewer.value)

@@ -110,11 +110,12 @@ def test_airpods_helper_does_not_write_to_bundle(monkeypatch, tmp_path):
     app._config = {"providers": {"airpods": {"udp_host": "127.0.0.2", "udp_port": 5997}}}
     script = app._airpods_terminal_script()
     assert "--host 127.0.0.2 --port 5997" in script
-    assert str(source / "main.swift") in script
-    assert str(state / "airpods-helper.pid") in script
-    assert str(state / "airpods-helper.log") in script
+    assert str(source / "main.swift").replace("\\", "\\\\") in script
+    assert str(state / "airpods-helper.pid").replace("\\", "\\\\") in script
+    assert str(state / "airpods-helper.log").replace("\\", "\\\\") in script
     assert ".build" not in script
-    assert f"cd '{source}'" not in script
+    escaped_source = str(source).replace("\\", "\\\\")
+    assert f"cd '{escaped_source}'" not in script
 
 
 @pytest.mark.parametrize("available", [True, False])

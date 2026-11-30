@@ -23,16 +23,15 @@ def test_axis_columns_are_contiguous_and_ordered_in_every_summary_and_session_ta
             if axis:
                 axes.append(("yaw", "pitch", "roll").index(axis))
         assert axes == sorted(axes), label
+        markup = viewer._table_html(rows, "test.csv", "Download")
+        headings = [title.split(": ", 1)[0] for title in re.findall(r'<th title="([^"]+)"', markup)]
+        field_keys = re.findall(r"<code [^>]*>([^<]+)</code>", markup)
+        assert headings == field_keys == list(rows[0]), label
     columns = list(tables["Initial head positions"][0])
     for axis in ("pitch", "roll"):
         assert columns[columns.index(f"head_initial_rest_{axis}_mean_deg_session_mean") + 1] == (
             f"head_initial_rest_{axis}_std_deg_session_mean"
         )
-    markup = viewer.table.value
-    # Every main/session table and its field key share exactly the same order.
-    assert re.findall(r'<th title="([^"]+)"', markup) == re.findall(r"<code>([^<]+)</code>", markup)
-
-
 def test_rom_population_sd_uses_exercise_or_directional_hold_samples_and_session_means():
     def sample(time, phase, yaw):
         return RecordedSample(
