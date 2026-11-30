@@ -5,6 +5,7 @@ __pycache__/
 .ipynb_checkpoints/
 sessions/
 fitts_sessions/
+/Temp Test Data - Do not commit/
 *.egg-info/
 .DS_Store
 *.iss

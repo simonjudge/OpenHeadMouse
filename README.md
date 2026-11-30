@@ -164,6 +164,9 @@ Desktop camera processing is local. Recordings contain timestamps, head orientat
 cursor trajectories and any study notes/labels you enter; treat them as potentially
 sensitive. Do not commit participant recordings, ZIPs or notebook outputs.
 Colab uploads go to Google's runtime: see the [notebook privacy notes](colab_session_viewer/README.md).
+Ignore rules do not protect files that Git already tracks. Check the staged changes
+before committing, including `config.json`, which source runs update with your
+chosen recordings folder.
 
 Frozen Windows applications write diagnostics to
 `%LOCALAPPDATA%\OpenHeadMouse\logs`; macOS uses `~/Library/Logs/OpenHeadMouse`
