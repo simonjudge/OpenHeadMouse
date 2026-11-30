@@ -477,6 +477,7 @@ def test_app_repair_prompt_is_short_single_and_preserves_startup(
     provider, calls, _ = missing_tracker_bridge
     provider.startup_timeout_s = 3
     monkeypatch.setattr("main.make_provider", lambda *args: provider)
+    monkeypatch.setattr("main._windows_monitor_geometry", lambda window_id=None: None)
     config = copy.deepcopy(load_config())
     config["active_provider"] = "sony"
     config["ui"].update(recording_enabled=False, mouse_control_enabled=False,

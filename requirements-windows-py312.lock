@@ -21,6 +21,8 @@ contourpy==1.4.0
     # via matplotlib
 cycler==0.12.1
     # via matplotlib
+et-xmlfile==2.0.0
+    # via openpyxl
 executing==2.3.0
     # via stack-data
 flatbuffers==25.12.19
@@ -68,6 +70,8 @@ opencv-contrib-python==5.0.0.93
     # via
     #   -r requirements.txt
     #   mediapipe
+openpyxl==3.1.5
+    # via -r colab_session_viewer/requirements.txt
 packaging==26.3
     # via
     #   matplotlib

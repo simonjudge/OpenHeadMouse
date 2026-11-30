@@ -27,3 +27,6 @@ publication is deferred pending the [LGPL/model review](../THIRD_PARTY_NOTICES.m
 The shared default configuration does not contain a recordings folder. Choose one
 in the application when prompted; existing recordings are not moved or deleted.
 
+GitHub builds use a macOS 15 Apple Silicon runner. Compatibility with macOS 14
+must still be checked on that OS before claiming support.
+
