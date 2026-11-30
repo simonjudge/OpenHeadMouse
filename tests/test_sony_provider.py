@@ -683,6 +683,7 @@ def test_app_waits_before_calibration_and_reports_failed_start(
 ):
     from core.headmouse import TrackingState
     from main import App, load_config
+    from PySide6.QtWidgets import QMessageBox
 
     class Mouse:
         position = (400.0, 400.0)
@@ -723,7 +724,7 @@ def test_app_waits_before_calibration_and_reports_failed_start(
             assert app.window.setup_panel._start_button.isEnabled()
             assert ready == [False]
             dialog = app._sony_connection_dialog
-            assert dialog.windowTitle() == "Sony Connection Failed"
+            assert dialog.icon() == QMessageBox.Icon.Warning
             assert "No Sony tracking data arrived" in dialog.text()
             assert len(dialog.text()) < 200
             assert "Repair and retry" in dialog.detailedText()
