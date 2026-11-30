@@ -10,6 +10,13 @@ from pynput.mouse import Button
 from dwell_click.engine import DwellSettings
 
 
+@pytest.fixture(autouse=True)
+def fake_capture_permission(monkeypatch):
+    """These tests supply synthetic screenshots, not permission-gated OS captures."""
+    monkeypatch.setattr("dwell_click.context_menu.require_screen_capture", lambda: None)
+    monkeypatch.setattr("dwell_click.zoom.require_screen_capture", lambda: None)
+
+
 def background_screen(bounds, color="white"):
     def grab(*args):
         image = QPixmap(54, 54)
@@ -296,6 +303,7 @@ def test_snap_discards_obsolete_results(menu_service, snap_worker, action):
 
 
 def test_snap_dpi_conversion_and_request_throttling(menu_service, snap_worker, monkeypatch):
+    monkeypatch.setattr("dwell_click.service.sys.platform", "win32")
     service, jobs, finish = snap_worker
     _, poll, _, _, clicks = menu_service
     service.settings = replace(service.settings, snap_radius_px=96)

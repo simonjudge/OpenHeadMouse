@@ -161,6 +161,22 @@ a tray notification rather than falling back to an unzoomed click. Pointer-contr
 is also required; if the cursor cannot reach the selected point, the click is cancelled and
 an error is reported.
 
+## macOS overlays
+
+The countdown ring, click menu, magnifier and Resume button stay visible over the
+desktop and ordinary application windows when OpenHeadMouse is not the active app.
+Displaying them does not activate OpenHeadMouse, and the ring passes mouse input
+through to the application beneath it. Dwell timing and the requirement to move
+away before another click are unchanged.
+
+Grant Accessibility permission to OpenHeadMouse (or the Python executable running
+it) for clicking in other applications. Zoom also needs Screen Recording permission.
+Some inactive windows consume the first click to activate themselves; dwell clicking
+does not automatically retry or send extra clicks. If a window control does not
+respond, move away and dwell on it again after the window is active.
+Visibility across other Spaces, full-screen apps and protected system surfaces is
+not guaranteed.
+
 ## UIAccess (Windows)
 
 **Possible next step:** Taskbar previews, the Start menu and windows of

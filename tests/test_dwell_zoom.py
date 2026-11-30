@@ -57,6 +57,7 @@ def test_zoom_options_load_edit_and_emit(qt_app, ui):
 def fake_screen(monkeypatch, bounds, dpr=1, available=None):
     from dwell_click import zoom
 
+    monkeypatch.setattr(zoom, "require_screen_capture", lambda: None)
     captures = []
 
     def grab(window, x, y, width, height):
