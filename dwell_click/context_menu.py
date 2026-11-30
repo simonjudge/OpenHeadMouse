@@ -67,6 +67,7 @@ def _make_button(name: str, help_text: str) -> QToolButton:
         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
     )
     button.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    button.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
     button.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     button.setToolTip(help_text)
     button.setAccessibleName(name)
