@@ -200,7 +200,7 @@ of initial target entries or a percentage. The first entry is not counted;
 paths with no re-entry contribute zero, so an average below 1 is expected.
 The path-trial-count column is its denominator.
 
-**Table 10: Clutch stats**, immediately after Table 9, reports boundary contacts and estimated off-screen and on-screen clutches
+**Table 10: Clutch stats**, in the separate experimental clutch analysis cell, reports boundary contacts and estimated off-screen and on-screen clutches
 separately from the main Fitts table. Its first measure, **Total Clutches / target**
 (`total_clutch_mean`), is the proportion of eligible targets whose trajectory
 contains **at least one on-screen OR off-screen clutch**. Each target contributes
@@ -249,13 +249,13 @@ Both measures below are operational estimates, not validated clutch detectors
 or proof of intent. Counts and means include eligible misses and are pooled
 across recordings rather than averaging session means.
 
-Expand **Clutch estimate settings** above the Fitts tables to change these
+Expand **Clutch estimate settings** in the experimental clutch cell to change these
 thresholds and immediately recalculate participant and individual-session
 results and downloads. **Reset clutch defaults** restores the values below.
-Settings are kept in the controls and combined summary CSV, not in Table 10,
+Settings are kept in the controls, not in the main summary CSV, Table 10,
 its individual-session rows or its dedicated CSV. They are not saved to the
 recordings or used by desktop playback.
-Notebook playback uses the current settings and restarts when they change.
+Clutch review playback uses the current settings and restarts when they change.
 The near-edge zone also changes trajectory-based boundary estimates, but not
 saved event counts. If the zone is at least half the width or height, estimates
 requiring screen geometry are unavailable for that recording.
@@ -306,18 +306,70 @@ The data is entirely synthetic, not recordings from a participant.
 
 #### Clutch highlights on selected cursor paths
 
-In **Cumulative cursor paths**, choose one target with **Next**, **Previous** or
-the **Targets** box to inspect its full trajectory. Selected multi-target
-plots also show these highlights. A wide, translucent **teal O** or **brown E**
+In the separate **Experimental clutch analysis** cell, choose a participant,
+session and target to inspect its trajectory and playback. A wide, translucent **teal O** or **brown E**
 stroke covers only the portion classified as that clutch type, leaving the
 normal per-target path colour visible. The key is below the screen rectangle;
 hover over a highlight for its trial-relative start/end times.
 
-Highlights reuse the detector intervals used by playback and Table 10, including
-E precedence over overlapping O candidates. Changing clutch settings recalculates
-them without changing the target selection, underlying paths or statistics
-exclusions. The downloaded SVG contains the same highlights and their key.
-First-target exclusions and continuous target numbering behave as before.
+The existing-rule method uses the detector intervals in Table 10, including
+E precedence over overlapping O candidates. The no-speed method omits the
+return-speed requirement. The local-to-click candidate is described below.
+The selected method controls the highlights and the
+downloadable target-level classification table. The image-based method supplies
+only target-level predictions and therefore has no interval highlights. Table
+10 always uses the existing rules, independently of the selection. Main
+cumulative plots and playback contain no clutch indicators.
+
+The classification table lists every recorded target, its file-local number,
+statistics status, manual label if uploaded, selected-method prediction and
+available episode counts. These comparisons and image-model training include
+all labelled targets regardless of main Fitts exclusions. See the
+[viewer guide](../colab_session_viewer/README.md#experimental-clutch-analysis)
+for the manual label format and participant-held-out visual classifier. Visual
+methods need manual labels; unavailable predictions report whether labels,
+other-participant Y/N training examples or a usable image are missing.
+
+#### Local-to-click direction candidate
+
+This experimental retrospective method looks for a retreat relative to the
+direction from a candidate start toward the **eventual click**, instead of the
+fixed direction from the first cursor point to the target. For each continuous
+run, it searches sample triples in chronological order:
+
+1. At candidate start `a`, draw an axis toward the click. A start at the click
+   has no direction and is skipped.
+2. At a later point `b`, movement projected onto that axis must be at least
+   **Local retreat** (default 100 logical px) backwards from `a`.
+3. A later point `c` must return to or beyond `a`'s projection. The vectors
+   `a` to `b` and `b` to `c` must oppose by at least the shared opposition
+   threshold `Q` (default 0.5); as with the existing method, they must point
+   into opposing half-planes even when `Q` is zero. There is no speed test.
+
+The first qualifying `a` to `c` interval is highlighted, and the search
+resumes at `c` for further non-overlapping candidates. These are sample-based
+review intervals, not validated clutch start/end annotations: an interval can
+include other turns. Sampling gaps greater than `G_cursor` and duplicate
+timestamps split runs; fewer than three usable points leaves the on-screen
+result unavailable. The click is appended at the recorded trial end if needed,
+subject to the same gap rule.
+
+To reduce ordinary overshoot corrections, a candidate start more than one target
+radius past the target plane is rejected, using the axis from the first recorded
+cursor point to the target. The same guard is applied to each existing
+off-screen episode at its start, using an interpolated cursor position. If the
+initial axis cannot be determined, guarded results are unavailable. An
+off-screen episode takes precedence over any overlapping on-screen candidate.
+A positive from either detector is enough for a positive target; a negative
+requires both to be assessable.
+
+The local method uses the separate **Local retreat** control, shared `Q` and
+`G_cursor`, and the off-screen and head-gap settings above. The fixed-axis
+retreat `R` and speed ratio `K` do not affect it. Reset restores the local
+threshold as well. This method and its 100 px default were explored using a
+small hand-coded dataset and must not be treated as independently validated;
+changing settings based on those same labels makes comparisons optimistic.
+Table 10 remains based on the existing rules regardless of the selected method.
 
 Episode boundaries are clipped to the timed cursor trajectory, linearly
 interpolating an endpoint between recorded samples if needed, and including

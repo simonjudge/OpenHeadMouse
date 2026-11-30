@@ -99,6 +99,7 @@ const NotebookPlayback = (() => {
         const get = id => root.querySelector(`#${id}`);
         get("title").textContent = data.title + (data.synced ? " (synchronised)" : "");
         get("pretest").innerHTML = data.pretest_html;
+        get("clutch-legend").hidden = data.show_clutches === false;
         const targetCountFields = new Set([
             "exclude_first_targets_per_file", "targets_recorded", "targets_excluded",
             "targets_analysed", "hits", "misses", "path_trial_count",
@@ -135,8 +136,9 @@ const NotebookPlayback = (() => {
             for (const item of series) {
                 const canvas = document.createElement("canvas");
                 canvas.width = 660;
-                canvas.height = item.label.startsWith("Distance") ? 116 : 100;
-                canvas.className = item.label.startsWith("Distance") ? "clutch-markers" : "";
+                const markers = data.show_clutches !== false && item.label.startsWith("Distance");
+                canvas.height = markers ? 116 : 100;
+                canvas.className = markers ? "clutch-markers" : "";
                 canvas.setAttribute("aria-label", item.label);
                 get(id).appendChild(canvas);
                 const values = item.points.filter(p => p &&
@@ -219,7 +221,7 @@ const NotebookPlayback = (() => {
             }
             const trial = state.trial;
             if (trial) {
-                for (const previous of data.trials.slice(0, state.trialIndex)) {
+                for (const previous of data.clutch_review ? [] : data.trials.slice(0, state.trialIndex)) {
                     if (previous.block_type === trial.block_type && previous.condition_label === trial.condition_label) {
                         line(ctx, previous.full_path.map(point), "#96969646");
                         click(previous, 3, true);
@@ -260,7 +262,8 @@ const NotebookPlayback = (() => {
                     for (const [key, value] of Object.entries(state.measures || {})) lines.push(`${key}: ${value.toFixed(1)}`);
                 }
             } else lines.push(`Cursor points: ${state.points.length}`);
-            get("cursor-live").textContent = lines.join("\n");
+            get("cursor-live").textContent = data.clutch_review && trial ?
+                `Target ${state.trialIndex + 1}; elapsed ${state.elapsed.toFixed(1)} s` : lines.join("\n");
             get("session-summary").textContent = (
                 trial ? `Current target: ${state.trialIndex + 1} / ${data.trials.length}\n` +
                     `Current target planned ID: ${trial.planned_id_bits.toFixed(1)} bits\n\n` :
@@ -322,7 +325,7 @@ const NotebookPlayback = (() => {
                     }
                     line(ctx, segment, graph.color || "#1f77b4");
                     ctx.restore();
-                    if (label.startsWith("Distance")) {
+                    if (data.show_clutches !== false && label.startsWith("Distance")) {
                         ctx.save(); ctx.beginPath(); ctx.rect(58, 102, canvas.width - 70, 14); ctx.clip();
                         for (const trial of data.trials) {
                             for (const [key, mark, color] of [

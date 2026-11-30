@@ -34,7 +34,7 @@ test("head starts front-on and angle labels track the coloured axis tips on seek
     const elements = {};
     for (const id of ["title", "pretest", "session-summary", "seek", "play", "speed",
         "head", "head-live", "cursor", "cursor-live", "time", "rewind",
-        "zoom-in", "zoom-out", "reset-camera", "relative-pose", "reference-pose-source"]) {
+        "zoom-in", "zoom-out", "reset-camera", "relative-pose", "reference-pose-source", "clutch-legend"]) {
         elements[id] = {width: 660, height: 330, getContext: () => ctx};
     }
     // Keep cursor rendering separate from the captured head draw calls.
@@ -299,6 +299,11 @@ test("trial zoom keeps O/E on one row below distance only, without text indicato
     elements.seek.oninput();
     elements.rewind.onclick();
     assert.equal(elements.seek.value, "4");
+    const before = texts.length;
+    mount({...data, show_clutches: false}, root);
+    assert.equal(elements["clutch-legend"].hidden, true);
+    assert.ok(texts.slice(before).every(labels => !labels.some(p => ["O", "E"].includes(p.text))));
+    assert.deepEqual(canvases.slice(before).map(canvas => canvas.height), [100, 100, 100]);
 });
 
 test("empty trajectories retain prior click until click endpoint arrives", () => {

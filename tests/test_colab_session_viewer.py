@@ -96,9 +96,18 @@ def test_playback_replaces_iframe_on_each_session_change(tmp_path, monkeypatch):
         parser = FrameParser()
         parser.feed(viewer.viewer.value)
         frame, = parser.frames
-        assert frame["srcdoc"] == viewer_document(playback_payload(
+        expected = playback_payload(
             session, initial_rest_exclude_s=1.0, head_opening_exclude_s=1.0,
-        ))
+        )
+        expected["show_clutches"] = False
+        for trial in expected["trials"]:
+            trial.pop("onscreen_clutches")
+            trial.pop("offscreen_clutches")
+        expected["session_summary"] = {
+            key: value for key, value in expected["session_summary"].items()
+            if not key.startswith(("clutch_", "onscreen_clutch_", "total_clutch_", "boundary_"))
+        }
+        assert frame["srcdoc"] == viewer_document(expected)
         assert frame["sandbox"] == "allow-scripts"
         assert frame["src"] == "about:blank"
         assert frame["width"] == "100%"
@@ -307,8 +316,8 @@ def test_notebook_has_separate_loading_and_session_cells():
     assert "PROJECT_DIR / 'colab_session_viewer' / 'demodata'" in cells["loading"]
     assert cells["viewer"].strip() == "viewer.show_session();"
     assert "NotebookViewer(" not in cells["viewer"]
-    assert by_id["viewer"]["metadata"]["scrolled"] is False
-    assert "View output fullscreen" in cells["session-viewer-heading"]
+    assert cells["clutch-analysis"].strip() == "viewer.show_clutch_analysis();"
+    assert list(by_id).index("viewer") < list(by_id).index("clutch-analysis")
     assert "## Display options" in cells["session-viewer-heading"]
     assert "## Session Viewer" not in cells["session-viewer-heading"]
 
@@ -328,6 +337,9 @@ def test_notebook_loading_and_viewing_cells_execute_and_keep_imports(tmp_path, m
     viewer.add_session("P", "Test", fitts_path=make_fitts(tmp_path))
     exec(cells["viewer"], namespace)
     assert shown[-1] is viewer.session_widget
+    exec(cells["clutch-analysis"], namespace)
+    assert shown[-1] is viewer.clutch_widget
+    assert namespace["viewer"] is viewer
     exec(cells["loading"], namespace)
     assert namespace["viewer"] is viewer
     assert shown[-1] is viewer.loading_widget

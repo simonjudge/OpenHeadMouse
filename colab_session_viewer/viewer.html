@@ -16,6 +16,8 @@ details { margin-top: 8px; }
 button, input, select { font: inherit; }
 #head-graphs canvas, #cursor-graphs canvas { height: 100px; }
 #cursor-graphs canvas.clutch-markers { height: 116px; }
+.clutch-review .panels { grid-template-columns: 1fr; }
+.clutch-review .head-panel, .clutch-review .extra-details { display: none; }
 @media (max-width: 620px) { .panels { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -29,7 +31,7 @@ button, input, select { font: inherit; }
   <span>Graph zoom</span><button id="zoom-out" aria-label="Zoom out">-</button><button id="zoom-in" aria-label="Zoom in">+</button>
 </div>
 <div class="panels">
-  <section class="panel">
+  <section class="panel head-panel">
     <strong>Head movement</strong> <button id="reset-camera">Reset camera</button>
     <div><label title="Changes only the mesh and its angle labels, not graphs or statistics."><input id="relative-pose" type="checkbox" checked> Show relative to reference pose</label></div>
     <small id="reference-pose-source"></small>
@@ -42,12 +44,12 @@ button, input, select { font: inherit; }
     <canvas id="cursor" class="scene" width="660" height="280" aria-label="Cursor and target playback"></canvas>
     <small>Orange: path; red: cursor; blue targets: hits; red targets: misses.
       Pink graph backgrounds: missed trials; green/purple markers: target start/click.
-      Below the distance graph: O = on-screen clutch, E = off-screen (edge) clutch.
-      Marks span retrospectively estimated intervals, including excluded trials; they do not prove intent.</small>
+      <span id="clutch-legend">Below the distance graph: O = on-screen clutch, E = off-screen (edge) clutch.
+      Marks are retrospective estimates; they do not prove intent.</span></small>
     <div id="cursor-graphs"></div><pre id="cursor-live"></pre>
-    <details><summary>Initial pose and range of movement</summary><div id="pretest"></div></details>
-    <p>Pink cursor-graph backgrounds mark missed targets, including excluded misses; grey backgrounds mark excluded hits. Missed targets remain red during playback; excluded hits stay grey. Colours show the recorded outcome, even before the click. Traces keep their original colours. Time exclusions have separate scopes: recording opening for session movement statistics; hold opening for initial pose. Excluded target intervals are omitted from both pointing and head statistics.</p>
-    <details><summary>Selected session statistics (exclusions applied)</summary><pre id="session-summary"></pre></details>
+    <details class="extra-details"><summary>Initial pose and range of movement</summary><div id="pretest"></div></details>
+    <p class="extra-details">Pink cursor-graph backgrounds mark missed targets, including excluded misses; grey backgrounds mark excluded hits. Missed targets remain red during playback; excluded hits stay grey. Colours show the recorded outcome, even before the click. Traces keep their original colours. Time exclusions have separate scopes: recording opening for session movement statistics; hold opening for initial pose. Excluded target intervals are omitted from both pointing and head statistics.</p>
+    <details class="extra-details"><summary>Selected session statistics (exclusions applied)</summary><pre id="session-summary"></pre></details>
   </section>
 </div>
 <script id="recording" type="application/json">__PAYLOAD__</script>

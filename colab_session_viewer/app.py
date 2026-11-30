@@ -5,13 +5,17 @@ from __future__ import annotations
 import base64
 import csv
 import html
+import io
 import tempfile
 import zipfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
 import ipywidgets as widgets
 from IPython.display import display
+from openpyxl.utils.exceptions import InvalidFileException
 
 from colab_session_viewer.data import (
     Session, format_number, format_field, initial_pose_reference_diagram, initial_pose_wireframes, participant_rows, participant_tables,
@@ -24,6 +28,9 @@ from colab_session_viewer.cursor_paths import (
 )
 from colab_session_viewer.selection_stats import alternative_selection_rows
 from colab_session_viewer.outliers import review_targets
+from colab_session_viewer.clutch_experiments import (
+    local_direction_estimates, path_image, read_labels, rule_estimates, visual_estimates, visual_shape_estimates,
+)
 from colab_session_viewer.dwell import (
     DWELL_BEHAVIOUR_FIELDS, NODWELL_EQUIVALENTS, NODWELL_FITTS_FIELDS, SELECTION_METHODS,
 )
@@ -63,6 +70,8 @@ class CursorPathControl:
 def viewer_document(payload: dict) -> str:
     template = (_FOLDER / "viewer.html").read_text(encoding="utf-8")
     script = (_FOLDER / "viewer.js").read_text(encoding="utf-8")
+    if payload.get("clutch_review"):
+        template = template.replace("<body>", '<body class="clutch-review">')
     return template.replace("__VIEWER_JS__", script).replace("__PAYLOAD__", payload_json(payload))
 
 
@@ -302,7 +311,7 @@ class NotebookViewer:
         self.clutch_settings_panel = widgets.Accordion(children=[widgets.VBox([
             widgets.HTML(
                 "<p>Change the thresholds to compare the estimate with observed behaviour. "
-                "Results, CSVs and notebook playback update automatically (playback restarts); "
+                "Experimental results and review playback update automatically; "
                 "recorded data and desktop playback are unchanged. "
                 "Near-edge also affects estimated boundary contacts in older files, but not saved event counts. "
                 "If the zone is at least half a screen dimension, off-screen and legacy boundary "
@@ -312,6 +321,75 @@ class NotebookViewer:
             reset_clutch,
         ])], selected_index=0)
         self.clutch_settings_panel.set_title(0, "Clutch estimate settings")
+        self.clutch_method = widgets.Dropdown(
+            options=[("Existing rule detector", "rules"), ("Rules without return-speed requirement", "no_speed"),
+                     ("Local-to-click direction (candidate)", "local"),
+                     ("Visual nearest-neighbour (participant held out)", "visual"),
+                     ("Visual shape model (participant held out)", "visual_shape")],
+            value="rules", description="Method:", style={"description_width": "initial"},
+            layout=widgets.Layout(width="430px"),
+        )
+        self.clutch_visual_multiplier = widgets.BoundedFloatText(
+            value=1.0, min=0.1, max=5.0, step=0.05, description="Visual distance multiplier:",
+            style={"description_width": "initial"}, disabled=True,
+        )
+        self.clutch_local_retreat = widgets.BoundedFloatText(
+            value=100.0, min=0.001, max=1e6, step=1, description="Local retreat (px):",
+            style={"description_width": "initial"}, disabled=True,
+        )
+        self.clutch_labels_upload = widgets.FileUpload(accept=".csv,.xlsx", multiple=False, description="Labels")
+        load_labels = widgets.Button(description="Load manual labels")
+        load_labels.on_click(self._load_clutch_labels)
+        self.clutch_status = widgets.HTML(
+            "<p>No manual labels loaded. Select a label file to train the visual methods.</p>"
+        )
+        self.clutch_results = widgets.HTML()
+        self.clutch_participant = widgets.Dropdown(description="Participant:")
+        self.clutch_session = widgets.Dropdown(description="Session:")
+        self.clutch_trial = widgets.BoundedIntText(value=1, min=1, max=1, description="Target:",
+                                                   layout=widgets.Layout(width="140px"), disabled=True)
+        previous_clutch = widgets.Button(description="<", layout=widgets.Layout(width="35px"))
+        next_clutch = widgets.Button(description=">", layout=widgets.Layout(width="35px"))
+        previous_clutch.on_click(lambda _: self._step_clutch_trial(-1))
+        next_clutch.on_click(lambda _: self._step_clutch_trial(1))
+        self.clutch_plot = widgets.HTML()
+        self.clutch_playback = widgets.HTML()
+        self._clutch_labels = {}
+        self._clutch_estimates = {}
+        self._changing_clutch = False
+        self.clutch_labels_upload.observe(self._clutch_upload_changed, names="value")
+        self.clutch_method.observe(self._clutch_method_changed, names="value")
+        self.clutch_visual_multiplier.observe(self._clutch_method_changed, names="value")
+        self.clutch_local_retreat.observe(self._clutch_method_changed, names="value")
+        self.clutch_participant.observe(self._clutch_participant_changed, names="value")
+        self.clutch_session.observe(self._clutch_session_changed, names="value")
+        self.clutch_trial.observe(self._clutch_trial_changed, names="value")
+        self.clutch_widget = widgets.VBox([
+            widgets.HTML(
+                "<h2>Experimental clutch analysis</h2>"
+                "<p>Choose a method and inspect individual targets. Rule highlights are estimated intervals; "
+                "the visual classifier predicts only whether the target contains a clutch and cannot highlight "
+                "its timing. All methods are experimental, not manual classifications.</p>"
+            ),
+            self.clutch_method, self.clutch_local_retreat, self.clutch_visual_multiplier,
+            widgets.HTML("<p>Visual methods require manual labels. First import all recordings referenced "
+                         "by the label file, then select a CSV or XLSX with columns Participant, Session "
+                         "(or Test), Target (file-local number) and Clutch? (Y/N). Selecting the file "
+                         "loads it automatically; use Load manual labels to retry. Labels stay in this runtime "
+                         "and must be loaded again after a restart. Each visual prediction uses only labelled "
+                         "images from other participants, with both Y and N represented. Rule methods do not "
+                         "require labels.</p>"),
+            widgets.HBox([self.clutch_labels_upload, load_labels]), self.clutch_status,
+            self.clutch_settings_panel, self.clutch_results,
+            widgets.HTML("<h3>Review a target</h3>"),
+            widgets.HBox([self.clutch_participant, self.clutch_session, previous_clutch,
+                          self.clutch_trial, next_clutch], layout=widgets.Layout(flex_flow="row wrap")),
+            self.clutch_plot, self.clutch_playback,
+            widgets.HTML("<h3>Existing rule-detector statistics (Table 10)</h3>"
+                         "<p>This original table always uses the existing rule detector, regardless of "
+                         "the method selected above. It respects the main Fitts exclusions.</p>"),
+            self.clutch_table,
+        ], layout=widgets.Layout(width="100%"))
         self.session_widget = widgets.VBox([
             widgets.HTML("<h2>Session viewer</h2>"),
             widgets.HTML("<h3>Exclusions</h3>"),
@@ -328,13 +406,11 @@ class NotebookViewer:
             widgets.HTML("<h2>Fitts results</h2>"),
             self.target_review,
             self.fitts_calculation_review,
-            self.clutch_settings_panel,
             self.fitts_table,
             widgets.HTML(_table_heading("No-Dwell stats")),
             self.nodwell_table,
             widgets.HTML(_table_heading("First-entry selection stats")),
             self.first_entry_table,
-            self.clutch_table,
             widgets.HTML(
                 "<h3>Cumulative cursor paths</h3><p>One plot per participant across all their Fitts files. "
                 "Targets are numbered 1&ndash;N continuously across the participant's files (files in recording "
@@ -345,8 +421,6 @@ class NotebookViewer:
                 "Different screen sizes are shown separately; missing dimensions are estimated as in playback. "
                 "Lines show saved samples through the click; if no path was recorded, only the click appears. "
                 "Colours repeat after 10 targets. Circles are targets; dots are clicks. "
-                "Translucent highlights show O (teal, on-screen) and E (brown, off-screen) clutch "
-                "intervals using the current estimate settings; hover for their times. "
                 "Download an SVG image using the link below each plot.</p>"
             ),
             self.cursor_paths,
@@ -369,6 +443,10 @@ class NotebookViewer:
 
     def show_session(self):
         display(self.session_widget)
+        return self
+
+    def show_clutch_analysis(self):
+        display(self.clutch_widget)
         return self
 
     def _load_demo_changed(self, change):
@@ -666,6 +744,14 @@ class NotebookViewer:
                 clutch_settings=self.clutch_settings,
             )
             payload["selected_trial"] = self.trial.value - 1
+            payload["show_clutches"] = False
+            for trial in payload["trials"]:
+                trial.pop("onscreen_clutches", None)
+                trial.pop("offscreen_clutches", None)
+            payload["session_summary"] = {
+                key: value for key, value in payload["session_summary"].items()
+                if not key.startswith(("clutch_", "onscreen_clutch_", "total_clutch_", "boundary_"))
+            }
             payload["zoom_to_trial"] = bool(selected.trials and self.zoom_to_trial.value)
             payload["initial_time"] = (
                 payload["trials"][self.trial.value - 1]["start"]
@@ -693,19 +779,16 @@ class NotebookViewer:
     def _clutch_settings_changed(self, change):
         if not self._resetting_clutch:
             self._refresh_after_analysis_change(change)
-            if self.participant.value is not None and self.session.value is not None:
-                self._render()
 
     def _reset_clutch_settings(self, _button):
         self._resetting_clutch = True
         try:
             for key, control in self.clutch_controls.items():
                 control.value = getattr(DEFAULT_CLUTCH_SETTINGS, key)
+            self.clutch_local_retreat.value = 100.0
         finally:
             self._resetting_clutch = False
         self._refresh_after_analysis_change(None)
-        if self.participant.value is not None and self.session.value is not None:
-            self._render()
 
     def summary_rows(self):
         """Calculate main participant rows using global exclusions, never matching.
@@ -744,6 +827,9 @@ class NotebookViewer:
         self.first_entry_table.value = ""
         self.cursor_paths.children = ()
         self.viewer.value = self.table.value
+        self.clutch_results.value = self.table.value
+        self.clutch_plot.value = ""
+        self.clutch_playback.value = ""
 
     def _refresh_table(self):
         self._refresh_target_review()
@@ -757,6 +843,9 @@ class NotebookViewer:
             self.rest_exclusion_note.value = ""
             self.head_exclusion_note.value = ""
             self.cursor_paths.children = ()
+            self.clutch_results.value = "<p>No Fitts targets imported.</p>"
+            self.clutch_plot.value = ""
+            self.clutch_playback.value = ""
             return
         per_session = []
         exhausted = []
@@ -952,7 +1041,10 @@ class NotebookViewer:
             ))
             if label == "Initial head positions":
                 sections.append(initial_pose_wireframes(table_rows))
-        encoded = base64.b64encode(summary_csv(rows).encode("utf-8-sig")).decode("ascii")
+        main_rows = [{key: value for key, value in row.items()
+                      if not key.startswith(("clutch_", "onscreen_clutch_", "total_clutch_", "boundary_"))}
+                     for row in rows]
+        encoded = base64.b64encode(summary_csv(main_rows).encode("utf-8-sig")).decode("ascii")
         self.table.value = (
             f'<a download="participant_summary.csv" href="data:text/csv;base64,{encoded}">'
             "Download all summary measures (CSV)</a>"
@@ -962,6 +1054,7 @@ class NotebookViewer:
         self.clutch_table.value = "".join(clutch_sections)
         self._refresh_cursor_paths()
         self._refresh_selection_tables()
+        self._refresh_clutch_analysis()
 
     @staticmethod
     def _session_row(row, session):
@@ -1161,6 +1254,259 @@ class NotebookViewer:
             except (ValueError, TypeError) as error:
                 output.value = f'<p style="color:#b00020">Cannot calculate selection statistics: {html.escape(str(error))}</p>'
 
+    def _clutch_upload_changed(self, change):
+        if change["new"]:
+            self._load_clutch_labels(None)
+
+    def _load_clutch_labels(self, _button):
+        try:
+            uploads = _uploads(self.clutch_labels_upload)
+            if len(uploads) != 1:
+                raise ValueError("Select one CSV or XLSX file first")
+            name, content = uploads[0]
+            labels = read_labels(name, content, self.sessions)
+        except (ValueError, TypeError, UnicodeError, OSError, csv.Error, KeyError, ParseError,
+                InvalidFileException, zipfile.BadZipFile) as error:
+            retained = "Previously loaded labels remain active." if self._clutch_labels else "No labels are loaded."
+            self.clutch_status.value = (
+                f'<p style="color:#b00020">Cannot load labels: {html.escape(str(error))}. {retained}</p>'
+            )
+            return
+        self._clutch_labels = labels
+        self.clutch_status.value = (
+            f"<p>Loaded {len(labels)} manual labels from {html.escape(name)} "
+            f"({sum(labels.values())} Y, {len(labels) - sum(labels.values())} N).</p>"
+        )
+        self._refresh_clutch_analysis()
+
+    def _clutch_method_changed(self, _change):
+        if not self._resetting_clutch:
+            self._refresh_clutch_analysis()
+
+    def _clutch_participant_changed(self, _change):
+        if self._changing_clutch:
+            return
+        self._changing_clutch = True
+        try:
+            self.clutch_session.options = [
+                s.name for s in self.sessions if s.participant == self.clutch_participant.value
+                and s.fitts_filename and s.trials
+            ]
+            if self.clutch_session.options:
+                self.clutch_session.value = self.clutch_session.options[0]
+            self.clutch_trial.value = 1
+        finally:
+            self._changing_clutch = False
+        self._render_clutch_trial()
+
+    def _clutch_session_changed(self, _change):
+        if not self._changing_clutch:
+            self.clutch_trial.value = 1
+            self._render_clutch_trial()
+
+    def _clutch_trial_changed(self, _change):
+        if not self._changing_clutch:
+            self._render_clutch_trial()
+
+    def _step_clutch_trial(self, step):
+        if not self.clutch_trial.disabled:
+            self.clutch_trial.value = min(self.clutch_trial.max, max(1, self.clutch_trial.value + step))
+
+    def _refresh_clutch_analysis(self):
+        sessions = [s for s in self.sessions if s.fitts_filename and s.trials]
+        if not sessions:
+            return
+        self._changing_clutch = True
+        try:
+            participants = sorted({s.participant for s in sessions})
+            selected = self.clutch_participant.value
+            self.clutch_participant.options = participants
+            self.clutch_participant.value = selected if selected in participants else participants[0]
+            names = [s.name for s in sessions if s.participant == self.clutch_participant.value]
+            selected = self.clutch_session.value
+            self.clutch_session.options = names
+            self.clutch_session.value = selected if selected in names else names[0]
+        finally:
+            self._changing_clutch = False
+        method = self.clutch_method.value
+        self.clutch_visual_multiplier.disabled = method != "visual"
+        self.clutch_local_retreat.disabled = method != "local"
+        try:
+            if method == "visual":
+                self._clutch_estimates = visual_estimates(
+                    sessions, self._clutch_labels, distance_multiplier=self.clutch_visual_multiplier.value,
+                )
+            elif method == "visual_shape":
+                self._clutch_estimates = visual_shape_estimates(sessions, self._clutch_labels)
+            elif method == "local":
+                self._clutch_estimates = local_direction_estimates(
+                    sessions, self.clutch_settings, retreat_px=self.clutch_local_retreat.value,
+                )
+            else:
+                self._clutch_estimates = rule_estimates(
+                    sessions, self.clutch_settings, require_faster_return=method == "rules",
+                )
+        except ValueError as error:
+            self._clutch_estimates = {}
+            self.clutch_results.value = f'<p style="color:#b00020">Cannot calculate clutch analysis: {html.escape(str(error))}</p>'
+            self.clutch_plot.value = ""
+            self.clutch_playback.value = ""
+            return
+        rows, metrics, participant_metrics, unavailable_reasons = [], Counter(), {}, Counter()
+        for session in sessions:
+            participant_counts = participant_metrics.setdefault(session.participant, Counter())
+            for index, trial in enumerate(session.trials, 1):
+                key = (id(session), index)
+                estimate = self._clutch_estimates[key]
+                manual = self._clutch_labels.get(key)
+                reason = estimate.unavailable_reason
+                if estimate.total is None:
+                    reason = reason or "A negative classification requires both rule detectors to be assessable."
+                    unavailable_reasons[reason] += 1
+                participant_counts["unavailable predictions" if estimate.total is None else
+                                   "predicted Y" if estimate.total else "predicted N"] += 1
+                if manual is not None:
+                    if estimate.total is None:
+                        metrics["unavailable"] += 1
+                        participant_counts["unavailable labels"] += 1
+                    else:
+                        outcome = ("T" if bool(estimate.total) == manual else "F") + ("P" if estimate.total else "N")
+                        metrics[outcome] += 1
+                        participant_counts[outcome] += 1
+                excluded = index <= self.exclude_targets.value or id(trial) in self._excluded_fitts_trials
+                rows.append({
+                    "participant": session.participant, "session": session.name, "target": str(index),
+                    "statistics_status": "Excluded" if excluded else "Included",
+                    "manual": "Unlabelled" if manual is None else "Y" if manual else "N",
+                    "predicted": "Unavailable" if estimate.total is None else "Y" if estimate.total else "N",
+                    "unavailable_reason": reason or "",
+                    "onscreen_episodes": None if estimate.onscreen is None else str(len(estimate.onscreen)),
+                    "offscreen_episodes": None if estimate.edge is None else str(len(estimate.edge)),
+                    "image_distance_ratio": (None if estimate.image_distance_ratio is None else
+                                             f"{estimate.image_distance_ratio:.4f}"),
+                    "shape_score": None if estimate.shape_score is None else f"{estimate.shape_score:.4f}",
+                })
+        note = (
+            "Visual model: nearest Y and N rendered images, trained separately for each participant using "
+            "only labelled images from other participants; no timing, head data or algorithm overlays. "
+            "Predict Y when the Y distance is at most the multiplier times the N distance. "
+            "Distance is mean squared RGB pixel difference; it is not a probability. "
+            "This is a small experimental baseline, not a validated model. "
+            if method == "visual" else
+            "Visual shape model: class-balanced regularised linear classifier trained on rendered blue-path "
+            "pixel shape features from other participants only. Scores are uncalibrated; threshold zero. "
+            "This is an experimental model and does not use timing, head data or detector overlays. "
+            if method == "visual_shape" else
+            "Local candidate: each possible start defines a direction toward the eventual click; "
+            "a retreat of at least the local threshold must recover to its starting projection, "
+            "with opposing displacement vectors. No speed requirement. Candidates beginning more "
+            "than one target radius beyond the original target plane are rejected, as are off-screen "
+            "episodes starting there. The first qualifying candidate is shown; the search then continues "
+            "after its recovery. Off-screen episodes take precedence on overlap. Candidate intervals "
+            "are exploratory, not validated episode boundaries. "
+            if method == "local" else
+            "Rule episodes are retrospective estimates; overlapping off-screen episodes take precedence. "
+        )
+        if self._clutch_labels:
+            comparison = (f"Manual comparison across all labelled recorded targets: "
+                          f"TP {metrics['TP']}, FN {metrics['FN']}, FP {metrics['FP']}, "
+                          f"TN {metrics['TN']}, unavailable {metrics['unavailable']}.")
+        else:
+            comparison = "Load manual labels to compare predictions."
+        headings = ("predicted Y", "predicted N", "unavailable predictions", "TP", "FN", "FP", "TN",
+                    "unavailable labels")
+        participant_table = (
+            '<div style="overflow-x:auto"><table border="1"><tr><th>Participant</th>' +
+            "".join(f"<th>{html.escape(heading)}</th>" for heading in headings) + "</tr>" +
+            "".join(f"<tr><td>{html.escape(participant)}</td>" +
+                    "".join(f"<td>{counts[heading]}</td>" for heading in headings) + "</tr>"
+                    for participant, counts in sorted(participant_metrics.items())) + "</table></div>"
+        )
+        reason_summary = (
+            "<p><b>Unavailable predictions:</b> " +
+            "; ".join(f"{count}: {html.escape(reason)}" for reason, count in unavailable_reasons.items()) +
+            "</p>" if unavailable_reasons else ""
+        )
+        self.clutch_results.value = (
+            f"<p>{html.escape(note + comparison)} Review and first-target exclusions are shown but "
+            "do not filter this experimental target comparison or visual training; Table 10 below "
+            "uses those exclusions. Tuning a method using these labels makes the comparison optimistic.</p>"
+            + reason_summary + participant_table +
+            '<details><summary>Classifications by target</summary>' +
+            self._table_html(rows, "clutch_classifications.csv", "Download classifications CSV",
+                             show_field_key=False, field_notes={
+                                 "target": "One-based target number within the session.",
+                                 "statistics_status": "Whether main Fitts exclusions include this target.",
+                                 "manual": "Manual target-level Y/N label, if supplied.",
+                                 "predicted": "Selected method's target-level classification.",
+                                 "unavailable_reason": "Reason the selected method could not classify this target.",
+                                 "onscreen_episodes": "Estimated on-screen episode count, when available.",
+                                 "offscreen_episodes": "Estimated off-screen episode count, when available.",
+                                 "image_distance_ratio": "Nearest Y image distance divided by nearest N image distance; not a probability.",
+                                 "shape_score": "Uncalibrated shape-model score; zero or above predicts Y.",
+                             }) + "</details>"
+        )
+        self._render_clutch_trial()
+
+    def _render_clutch_trial(self):
+        session = next((s for s in self.sessions
+                        if s.participant == self.clutch_participant.value
+                        and s.name == self.clutch_session.value and s.trials), None)
+        if session is None:
+            self.clutch_trial.disabled = True
+            self.clutch_plot.value = "<p>No Fitts targets imported.</p>"
+            self.clutch_playback.value = ""
+            return
+        self._changing_clutch = True
+        try:
+            self.clutch_trial.max = len(session.trials)
+            self.clutch_trial.disabled = False
+        finally:
+            self._changing_clutch = False
+        index = self.clutch_trial.value
+        key = (id(session), index)
+        estimate = self._clutch_estimates.get(key)
+        if estimate is None:
+            return
+        visual = self.clutch_method.value in ("visual", "visual_shape")
+        manual = self._clutch_labels.get(key)
+        result = "Unavailable" if estimate.total is None else "Yes" if estimate.total else "No"
+        label = "Unlabelled" if manual is None else "Yes" if manual else "No"
+        reason = (f"<p>{html.escape(estimate.unavailable_reason)}</p>"
+                  if estimate.unavailable_reason else "")
+        plot = cursor_path_plot(
+            [session], [index], 0, self.clutch_settings, show_clutches=not visual,
+            episode_overrides={key: (estimate.edge, estimate.onscreen)}, show_classifications=False,
+        )
+        image_html = ""
+        if visual:
+            image = path_image(session, session.trials[index - 1])
+            if image is not None:
+                stream = io.BytesIO()
+                image.save(stream, format="PNG")
+                encoded = base64.b64encode(stream.getvalue()).decode("ascii")
+                image_html = (f'<p>Classifier input: path (blue), target (red), first sample (green), '
+                              f'click (black). No interval prediction.</p><img width="256" height="256" '
+                              f'style="image-rendering:pixelated" alt="Classifier path image" '
+                              f'src="data:image/png;base64,{encoded}">')
+        self.clutch_plot.value = (f"<p>Target {index}: selected method <b>{result}</b>; "
+                                  f"manual label <b>{label}</b>.</p>" + reason + plot + image_html)
+        try:
+            payload = playback_payload(session, clutch_settings=self.clutch_settings)
+            item = payload["trials"][index - 1]
+            item["offscreen_clutches"], item["onscreen_clutches"] = estimate.edge, estimate.onscreen
+            payload.update(selected_trial=index - 1, zoom_to_trial=True, initial_time=item["start"],
+                           show_clutches=not visual, clutch_review=True)
+            document = viewer_document(payload)
+        except ValueError as error:
+            self.clutch_playback.value = f'<p style="color:#b00020">Cannot play target: {html.escape(str(error))}</p>'
+            return
+        self.clutch_playback.value = (
+            '<iframe src="about:blank" width="100%" height="750" title="Clutch target playback" '
+            'sandbox="allow-scripts" style="display:block;width:100%;height:750px;border:0" '
+            f'srcdoc="{html.escape(document, quote=True)}"></iframe>'
+        )
+
     def _refresh_cursor_paths(self):
         participants = sorted({s.participant for s in self.sessions if s.fitts_filename and s.trials})
         children = []
@@ -1251,6 +1597,7 @@ class NotebookViewer:
             selection = parse_target_selection(control.text.value, control.maximum)
             control.output.value = cursor_path_plot(
                 sessions, selection, self.exclude_targets.value, self.clutch_settings,
+                excluded_trial_ids=self._excluded_fitts_trials, show_clutches=False,
             )
         except (ValueError, TypeError) as error:
             control.output.value = f'<p style="color:#b00020">Cannot draw cursor paths: {html.escape(str(error))}</p>'

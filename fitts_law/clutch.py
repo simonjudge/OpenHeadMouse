@@ -201,12 +201,13 @@ def total_clutch_counts(offscreen, onscreen):
     ]
 
 
-def onscreen_episodes(trials, metadata, settings: ClutchSettings = DEFAULT_CLUTCH_SETTINGS, *, offscreen=None):
+def onscreen_episodes(trials, metadata, settings: ClutchSettings = DEFAULT_CLUTCH_SETTINGS, *,
+                      offscreen=None, require_faster_return=True):
     """Return on-screen episode intervals relative to trial start, or None."""
     access = str(metadata.get("access_method") or "").replace(" ", "").lower()
     if access not in {"headmouse", "openheadmouse"}:
         return [None] * len(trials)
-    episodes = [_onscreen_trial(t, settings) for t in trials]
+    episodes = [_onscreen_trial(t, settings, require_faster_return) for t in trials]
     if offscreen is not None:
         if len(offscreen) != len(trials):
             raise ValueError("Off-screen episode list must match trials")
@@ -217,7 +218,8 @@ def onscreen_episodes(trials, metadata, settings: ClutchSettings = DEFAULT_CLUTC
     return episodes
 
 
-def _onscreen_trial(trial, settings):
+def _cursor_runs(trial, settings):
+    """Validate a timed path and split it at gaps and duplicate timestamps."""
     if not trial.trajectory:
         return None
     points = np.asarray(trial.trajectory, dtype=float).reshape(-1, 3)
@@ -230,7 +232,6 @@ def _onscreen_trial(trial, settings):
         return None
     if points[-1, 0] < duration:
         points = np.vstack((points, [duration, *trial.click_pos]))
-    # Edge visits alone do not prove saturation; confirmed off-screen episodes take precedence.
     runs = []
     start = None
     for i, point in enumerate(points):
@@ -245,6 +246,14 @@ def _onscreen_trial(trial, settings):
     runs = [run for run in runs if len(run) >= 3]
     if not runs:
         return None
+    return points, runs
+
+
+def _onscreen_trial(trial, settings, require_faster_return=True):
+    prepared = _cursor_runs(trial, settings)
+    if prepared is None:
+        return None
+    points, runs = prepared
     direction = np.asarray(trial.target_pos, dtype=float) - points[0, 1:]
     length = np.linalg.norm(direction)
     if length <= trial.width_px / 2:
@@ -252,11 +261,11 @@ def _onscreen_trial(trial, settings):
     direction = direction / length
     return [episode for run in runs
             for episode in _onscreen_run(
-                run, trial.target_pos, trial.width_px / 2, direction, settings,
+                run, trial.target_pos, trial.width_px / 2, direction, settings, require_faster_return,
             )]
 
 
-def _onscreen_run(points, target, target_radius, direction, settings):
+def _onscreen_run(points, target, target_radius, direction, settings, require_faster_return=True):
     remaining = (np.asarray(target, dtype=float) - points[:, 1:]) @ direction
     distance = np.linalg.norm(points[:, 1:] - np.asarray(target, dtype=float), axis=1)
     low = peak = end = 0
@@ -277,7 +286,8 @@ def _onscreen_run(points, target, target_radius, direction, settings):
                 and away_time > 0 and back_time > 0
                 and opposition > 0
                 and opposition >= settings.onscreen_opposition * lengths
-                and back / back_time > settings.onscreen_speed_ratio * away / away_time)
+                and (not require_faster_return
+                     or back / back_time > settings.onscreen_speed_ratio * away / away_time))
 
     for i in range(1, len(points)):
         if state == "seeking":

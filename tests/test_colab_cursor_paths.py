@@ -2,6 +2,7 @@ import base64
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import replace
+from html.parser import HTMLParser
 
 import numpy as np
 import pytest
@@ -213,14 +214,97 @@ def test_clutch_highlights_refresh_with_controls_without_mutating_paths():
     viewer = NotebookViewer()
     viewer._add_sessions([item])
     control = viewer._cursor_path_controls["P"]
-    assert "clutch-onscreen" in control.output.value
-    assert "clutch-offscreen" not in control.output.value
+    assert "clutch-highlight" not in control.output.value
+    assert "clutch-onscreen" in viewer.clutch_plot.value
+    assert "clutch-offscreen" not in viewer.clutch_plot.value
     original = [point[:] for point in item.trials[0].trajectory]
     viewer.clutch_controls["onscreen_retreat_px"].value = 76
-    assert "clutch-onscreen" not in control.output.value
+    assert "clutch-onscreen" not in viewer.clutch_plot.value
     viewer._reset_clutch_settings(None)
-    assert "clutch-onscreen" in control.output.value
+    assert "clutch-onscreen" in viewer.clutch_plot.value
     assert item.trials[0].trajectory == original
     unavailable = replace(edge_trial(), trajectory=[[0, 50, 300]] + edge_trial().trajectory[1:])
     empty = Session("P", "No head", trials=[unavailable], metadata=META, fitts_filename="no-head.json")
     assert "clutch-highlight clutch-" not in cursor_path_plot([empty], [1], 0)
+
+
+class ClassificationReader(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.details = False
+        self.open = False
+        self.rows = []
+        self.cells = None
+        self.cell = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "details" and attrs.get("class") == "cursor-clutch-classifications":
+            self.details = True
+            self.open = "open" in attrs
+        elif self.details and tag == "tr":
+            self.cells = []
+        elif self.details and tag in ("td", "th"):
+            self.cell = ""
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell += data
+
+    def handle_endtag(self, tag):
+        if self.details and tag in ("td", "th"):
+            self.cells.append(self.cell)
+            self.cell = None
+        elif self.details and tag == "tr":
+            self.rows.append(self.cells)
+            self.cells = None
+        elif self.details and tag == "details":
+            self.details = False
+
+
+def test_target_table_reports_all_classifications_and_exclusions():
+    from tests.test_fitts_clutch import META, onscreen_trial, samples, trial as edge_trial
+
+    edge = edge_trial()
+    onscreen = onscreen_trial()
+    no_clutch = replace(onscreen, trajectory=[[0, 100, 300], [.2, 200, 300], [.4, 300, 300]],
+                        click_pos=(300, 300))
+    missing = replace(onscreen, trajectory=[])
+    first = Session("P", "Test <1>", trials=[edge, onscreen, no_clutch, missing],
+                    samples=samples(), metadata=META, fitts_filename="first.json")
+    cursor_only = Session("P", "Test 2", trials=[replace(onscreen), replace(no_clutch)],
+                          metadata=META, fitts_filename="second.json")
+    markup = cursor_path_plot([first, cursor_only], [2], 1, excluded_trial_ids={id(onscreen)})
+    parser = ClassificationReader()
+    parser.feed(markup)
+    assert not parser.open
+    assert parser.rows[1:] == [
+        ["1", "Test <1>", "1", "No", "First-target exclusion", "0", "1", "Yes"],
+        ["2", "Test <1>", "2", "Yes", "Review exclusion", "1", "0", "Yes"],
+        ["3", "Test <1>", "3", "No", "Included", "0", "0", "No"],
+        ["4", "Test <1>", "4", "No", "Included", "Unavailable", "Unavailable", "Unavailable"],
+        ["5", "Test 2", "1", "No", "First-target exclusion", "1", "Unavailable", "Yes"],
+        ["6", "Test 2", "2", "No", "Included", "0", "Unavailable", "Unavailable"],
+    ]
+    assert markup.index("</svg>") < markup.index("Calculated clutch classification by target")
+    assert "&lt;1&gt;" in markup
+    parser = ClassificationReader()
+    parser.feed(cursor_path_plot([first], [1], 1))
+    assert len(parser.rows) == 5
+
+
+def test_target_table_refreshes_with_detector_settings_and_target_selection():
+    from tests.test_fitts_clutch import META, onscreen_trial
+    from tests.test_colab_selection_stats import csv_rows
+
+    item = Session("P", "test", trials=[onscreen_trial()], metadata=META, fitts_filename="test.json")
+    viewer = NotebookViewer()
+    viewer._add_sessions([item])
+    def row():
+        return csv_rows(viewer.clutch_results.value, "clutch_classifications.csv")[0]
+
+    assert (row()["statistics_status"], row()["onscreen_episodes"], row()["predicted"]) == ("Included", "1", "Y")
+    viewer.clutch_controls["onscreen_retreat_px"].value = 76
+    assert (row()["statistics_status"], row()["onscreen_episodes"], row()["predicted"]) == ("Included", "0", "Unavailable")
+    viewer._target_review_changed(id(item.trials[0]), False)
+    assert (row()["statistics_status"], row()["onscreen_episodes"], row()["predicted"]) == ("Excluded", "0", "Unavailable")

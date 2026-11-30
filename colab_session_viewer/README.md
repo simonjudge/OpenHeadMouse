@@ -86,44 +86,88 @@ target number within its file and source filename. The click is
 appended to the saved trajectory as in the path statistics; a trial without
 saved path samples shows its click only, not a fabricated path.
 
-Selected paths, including single-target stepping, have translucent **O (teal)**
-and **E (brown)** highlights over their estimated on-screen/off-screen clutch
-segments. These reuse playback/Table 10 intervals and the current clutch
-settings, including off-screen precedence; changing settings refreshes the
-highlights without changing the path selection. Hover for trial-relative times.
-Highlights do not bridge excessive cursor gaps or duplicate timestamps.
-Missing evidence is not treated as proof of no clutch. See the
-[labelled synthetic trajectory examples](../docs/colab-analysis.md#annotated-synthetic-cursor-trajectories).
-
 Different screen sizes, and estimated versus recorded dimensions, are shown in
 separate proportional screen rectangles. If screen dimensions are missing, the
 same estimate as playback is used and marked as estimated. Click **Download image
 (SVG)** in the compact footer below the plot, on the same line as the screen
 dimensions, to save the participant's current plot as a scalable image; it contains
-the selected paths, clutch highlights/key and participant label. Treat downloaded images as participant
+the selected paths and participant label. Treat downloaded images as participant
 data. Plot range settings do not change statistics or playback.
 
 The loading cell displays only import controls, ZIP review and manifest downloads.
 The separate session-viewer cell displays the single head/cursor viewer and summary
-tables. Both share the same `viewer` instance; loading more data updates the viewer
+tables. An additional cell below it displays experimental clutch analysis. All
+share the same `viewer` instance; loading more data updates the viewer
 without rerunning its cell, and rerunning either display cell keeps the collection.
 Table numbers stay fixed when settings change. Table 7 is reserved for optional
 dwell behaviour results; tables inside **Table Notes** use suffixes such as **Table 6a**.
-Expand **Clutch estimate settings** above the Fitts tables to adjust three
+## Experimental clutch analysis
+
+Run the clutch analysis cell after loading recordings. The main playback,
+cumulative plots and combined summary CSV do not show clutch estimates.
+The experimental cell offers the existing rules, the same rules without the
+return-speed requirement, an experimental local-to-click direction candidate,
+a visual nearest-neighbour classifier and a visual shape classifier. Select a
+participant, session and file-local target to review its path and playback.
+Rule-method plots highlight O (teal) and E (brown) intervals and the playback
+marks them below the distance graph; these are estimates, not hand labels.
+The local candidate uses its own adjustable **Local retreat** threshold
+(default 100 px), the shared direction-opposition and cursor-gap settings, and
+the shared off-screen settings. It does not use the fixed-axis retreat or
+return-speed settings. Its intervals are exploratory candidates, not validated
+clutch endpoints. See the [algorithm description](../docs/colab-analysis.md#local-to-click-direction-candidate).
+The visual method predicts only at target level, so it displays no interval
+highlights. Its actual classifier-input image appears alongside the path.
+
+For the visual methods, first import all recordings referenced by the labels,
+then select a CSV or XLSX manual-label file with columns `Participant`, `Test`
+(or `Session`), `Target` and `Clutch?` (Y/N). Test numbers match an imported
+session containing `test N`; target numbers are one-based within the file.
+Unmatched, ambiguous, duplicate and blank labels are rejected rather than
+treated as negatives. Selecting the file loads it automatically; **Load manual
+labels** retries after a failed load. Labels must be reloaded after a runtime
+restart. Rule methods work without labels. Labelled comparisons include all recorded targets;
+optional confidence/notes columns are not used to filter or weight labels.
+Review and first-target exclusions are displayed but do not filter visual
+training or comparisons. Download the classifications CSV from the table.
+
+The visual methods render each screen path to a fixed 128x128 RGB image
+(blue path, red target, green first point, black click, grey screen edge).
+It uses no timing, head data or rule-detector overlays. For each participant,
+it finds the closest labelled Y and N images from **other participants**, by
+mean squared pixel difference. It predicts Y when the Y distance is at most
+the adjustable multiplier times the N distance (default 1). The distance ratio
+is not a probability. Both classes must be represented by usable paths from
+other participants; otherwise the result is unavailable. The classification
+table and selected target explain why a result is unavailable, including the
+number of usable Y/N training paths from other participants. The separate
+visual shape method learns a class-balanced regularised linear classifier
+from pixel features: blue-path area, horizontal/vertical extent and spread,
+coordinate correlation, local pixel-neighbour counts, bounding-box density and
+the visible target/start/click marker positions. When a marker is completely
+hidden or outside the image, the shape-model result is unavailable.
+It standardizes features using only the training participants; the displayed
+score is not calibrated as a probability. Neither method identifies the
+start/end of a clutch. These are exploratory
+participant-held-out comparisons, not evidence of generalization, particularly
+with few participants. Tuning the multiplier on the same labels makes results
+optimistic. Labels remain in the notebook runtime; downloaded results and
+images may contain participant information.
+
+Expand **Clutch estimate settings** in this cell to adjust three
 off-screen settings (edge zone, plateau/cursor return, head rotation/reversal),
 three on-screen settings (retreat/reversal, speed ratio, direction opposition),
 and two sample-gap limits. The head-gap limit also permits a shortfall at the
 recording end, holding the last angle constant. Participant and
-individual-session Clutch stats, CSVs and playback update immediately; playback
-restarts when settings change. Current settings
-are included in the combined summary CSV, not Table 10 or its dedicated CSV.
-Table 10 follows Table 9 and starts with **Total Clutches / target**: the proportion
+individual-session Clutch stats and review playback update immediately.
+Table 10 in this cell always reports the existing rules, regardless of the
+selected experiment, and starts with **Total Clutches / target**: the proportion
 of eligible targets with either type, counting each target once, plus raw clutched-
 target and eligible-target counts. A detected clutch establishes a positive;
 a zero requires both detectors to be available. Reset restores the defaults. The edge zone
 also affects trajectory-based boundary estimates in older recordings, but not
 saved boundary-event counts.
-O/E marks share one row below the distance graph to identify on-screen/edge intervals independently of
+O/E marks in the clutch review share one row below the distance graph to identify on-screen/edge intervals independently of
 miss backgrounds. Trial controls beside the session selector seek to a trial's
 start; **Zoom to trial** restricts every timeline (including head acceleration)
 and the slider to that trial. Navigation rebuilds playback at the trial start

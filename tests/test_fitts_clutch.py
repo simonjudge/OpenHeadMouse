@@ -244,7 +244,8 @@ def test_notebook_controls_refresh_participant_session_and_csv_results():
     assert "Total Clutches / target" in session_details
     assert "clutch_setting_" not in session_details
     children = viewer.session_widget.children
-    assert children.index(viewer.clutch_table) == children.index(viewer.first_entry_table) + 1
+    assert viewer.clutch_table not in children
+    assert viewer.clutch_table in viewer.clutch_widget.children
     assert "Table 10: Clutch stats" not in viewer.fitts_table.value
     assert "clutch_setting_" not in viewer.clutch_table.value
     assert "clutch_setting_outward_deg" in summary_csv(viewer.summary_rows())
@@ -429,15 +430,17 @@ def test_notebook_settings_refresh_playback_and_export():
     viewer._add_sessions([session])
     assert "show-clutch" not in viewer.viewer.value
     assert "clutch-indicator" not in viewer.viewer.value
-    assert "&quot;onscreen_clutches&quot;: [[0.0, 0.9]]" in viewer.viewer.value
+    assert "&quot;show_clutches&quot;: false" in viewer.viewer.value
+    assert "&quot;onscreen_clutches&quot;:" not in viewer.viewer.value
+    assert "&quot;onscreen_clutches&quot;: [[0.0, 0.9]]" in viewer.clutch_playback.value
     viewer.clutch_controls["onscreen_retreat_px"].value = 76
-    assert "&quot;onscreen_clutches&quot;: []" in viewer.viewer.value
+    assert "&quot;onscreen_clutches&quot;: []" in viewer.clutch_playback.value
     row = csv_rows(viewer.clutch_table.value, "clutch_stats.csv")[0]
     assert row["onscreen_clutch_count"] == "0"
     assert not any(key.startswith("clutch_setting_") for key in row)
     assert viewer.summary_rows()[0]["clutch_setting_onscreen_retreat_px"] == 76
     viewer._reset_clutch_settings(None)
-    assert "&quot;onscreen_clutches&quot;: [[0.0, 0.9]]" in viewer.viewer.value
+    assert "&quot;onscreen_clutches&quot;: [[0.0, 0.9]]" in viewer.clutch_playback.value
 
 
 def test_reset_after_failed_approach_not_throw_overshoot_or_incomplete_return():
