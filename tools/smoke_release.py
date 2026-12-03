@@ -13,6 +13,7 @@ import tempfile
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dist", type=Path)
+    parser.add_argument("--expected-count", type=int, default=4)
     args = parser.parse_args()
     executables = sorted(
         path for path in args.dist.iterdir()
@@ -21,8 +22,10 @@ def main() -> None:
         and path.suffix in ("", ".exe")
         and not path.name.endswith("-setup.exe")
     )
-    if len(executables) != 4:
-        raise RuntimeError(f"Expected four release executables, found {len(executables)}")
+    if len(executables) != args.expected_count:
+        raise RuntimeError(
+            f"Expected {args.expected_count} release executables, found {len(executables)}"
+        )
     with tempfile.TemporaryDirectory(prefix="openheadmouse-smoke-") as temporary:
         env = dict(os.environ)
         env.setdefault("QT_QPA_PLATFORM", "offscreen")

@@ -30,7 +30,7 @@ The screenshot shows the application alone with no live tracker or participant d
 | Platform | First-release status | Notes |
 | --- | --- | --- |
 | Windows x64 | Primary release target; clean-machine/hardware sign-off still required | Test Windows 10/11, permissions, DPI and multiple monitors |
-| macOS 14+, Apple Silicon | Experimental | arm64 builds, not universal/Intel; camera, Accessibility and Input Monitoring permissions; zoom also needs Screen Recording; AirPods also require Xcode command-line tools and Terminal Motion permission |
+| macOS 14+, Apple Silicon or Intel | Experimental | Separate arm64 (Apple Silicon) and x86_64 (Intel) builds, not universal; camera, Accessibility and Input Monitoring permissions; zoom also needs Screen Recording; AirPods also require Xcode command-line tools and Terminal Motion permission |
 | Linux x64 | Experimental | Built on Ubuntu 24.04; X11 desktop expected; Wayland global hotkeys/input injection are not supported |
 
 Only claim a tested OS/provider combination after recording its result in the
@@ -102,23 +102,25 @@ Setup, configuration, validation, and troubleshooting for each input are in
 - [Sony headphones](docs/providers/sony.md)
 - [XIAO nRF52840 Sense BLE](docs/providers/xiao_ble.md)
 
-## Release editions
+## Release packages
 
-Release builds prepare four editions. Tagged builds create a **draft** release;
-publishing it requires manual test and redistribution approval.
+GitHub Actions builds only the **full OpenHeadMouse application**, including dwell
+clicking, the Fitts' Law test suite and the session viewer. Tagged builds create a
+**draft** release; publishing it requires manual test and redistribution approval.
 
-- **Full** — OpenHeadMouse, the Fitts' Law test suite, and the session viewer.
-- **HeadMouse-only** — OpenHeadMouse without the Fitts' Law test suite or session viewer. Their
-  File-menu items are omitted; head-movement recording and its folder setting remain available.
-- **Dwell Click** — the standalone dwell-click tray application, without the OpenHeadMouse interface.
-- **Session Viewer** — standalone head-movement and Fitts' Law playback, without starting
-  head tracking or mouse control.
+- **Windows x64** — portable EXE and installer.
+- **Linux x64** — executable and `.deb` package.
+- **macOS 14+ Apple Silicon** — executable and `OpenHeadMouse-macos-arm64.dmg`.
+- **macOS 14+ Intel** — executable and `OpenHeadMouse-macos-x86_64.dmg`.
 
-The Dwell Click edition starts its tray application when launched. Its settings and command-line
-options are the same as the standalone `python -m dwell_click` mode in the [dwell-click guide](docs/dwell-click.md).
-Windows executables for all four editions are built without a console window. The Fitts'
-Law suite and session viewer run within the full edition without opening a separate terminal.
-This applies to newly built executables; existing downloads must be rebuilt or replaced.
+Choose the macOS download matching your chip in **About This Mac**. The two DMGs
+contain the same application but are not interchangeable. Each Mac architecture has
+its own `SHA256SUMS-macOS-arm64.txt` or `SHA256SUMS-macOS-x86_64.txt` and notices ZIP.
+
+The Windows application is built without a console window. The Fitts' Law suite and
+session viewer run within it without opening a separate terminal. Standalone modules
+remain available from source; the local Windows build script still supports all four
+legacy editions. Existing release downloads are unchanged until rebuilt.
 
 Use the [release build script](docs/release-building.md) for consistent Windows packaging. Root-level
 generated spec files are ignored and may contain stale local options; running
@@ -206,7 +208,7 @@ The versioned viewer spec is the exception to ignored, locally generated root sp
 For release deliverables, use the Windows build script so notices and smoke tests are included.
 On Windows the spec creates `dist\SessionViewer.exe` without a terminal window. The face mesh
 is bundled, so no model download is needed at runtime. Tagged releases also package the
-viewer as a Windows installer, Linux executable/`.deb`, and macOS executable/`.app`/DMG.
+viewer within the full OpenHeadMouse application, not as a separate download.
 
 Head meshes start in a front-on view: zero yaw, pitch and roll faces straight
 out of the screen. In desktop and Colab playback, **Show relative to reference

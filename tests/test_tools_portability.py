@@ -1,8 +1,11 @@
+import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 
 import pytest
+import yaml
 
 from fitts_law import fitts_settings
 from tools.check_publication import _decode_git_output
@@ -36,7 +39,6 @@ def test_linux_deb_declares_runtime_libraries_for_accessibility_and_qt():
     workflow = Path(".github/workflows/build_release.yml").read_text(encoding="utf-8")
 
     assert "--depends libatspi2.0-0" in workflow
-    assert 'if [[ "$EDITION" == "full" || "$EDITION" == "dwell-click" ]]' in workflow
     for dependency in (
         "libegl1",
         "libgl1",
@@ -47,6 +49,96 @@ def test_linux_deb_declares_runtime_libraries_for_accessibility_and_qt():
         "libxkbcommon-x11-0",
     ):
         assert f"--depends {dependency}" in workflow
+
+
+@pytest.mark.parametrize("arch", ["arm64", "x86_64"])
+def test_macos_release_packages_matching_architecture(tmp_path, arch):
+    workflow = yaml.safe_load(
+        Path(".github/workflows/build_release.yml").read_text(encoding="utf-8")
+    )
+    build = workflow["jobs"]["build"]
+    runner = next(
+        entry for entry in build["strategy"]["matrix"]["include"]
+        if entry.get("arch") == arch
+    )
+    assert runner["os"] == ("macos-15" if arch == "arm64" else "macos-15-intel")
+    assert runner["platform"] == f"macOS-{arch}"
+    step = next(
+        step for step in build["steps"]
+        if step["name"] == "Build macOS .app bundle and DMG"
+    )
+    (tmp_path / "dist").mkdir()
+    binary = tmp_path / "dist" / f"OpenHeadMouse-macos-{arch}"
+    binary.write_bytes(b"packaged executable")
+    notices = tmp_path / "build" / "release-notices"
+    notices.mkdir(parents=True)
+    (notices / "LICENSE").write_text("licence")
+    script = (
+        'brew() { :; }\n'
+        'create-dmg() { printf "%s\\n" "$@" > dmg-arguments.txt; }\n'
+        + step["run"].replace("${{ steps.ver.outputs.clean }}", "0.2.0")
+    )
+    subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", script],
+        cwd=tmp_path, env={**os.environ, "MACOS_ARCH": arch}, check=True, timeout=30,
+    )
+    app = tmp_path / "dmg-root" / "OpenHeadMouse.app" / "Contents"
+    assert (app / "MacOS" / "OpenHeadMouse").read_bytes() == binary.read_bytes()
+    assert (app / "Resources" / "release-notices" / "LICENSE").read_text() == "licence"
+    with (app / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    assert info["CFBundleExecutable"] == "OpenHeadMouse"
+    assert info["LSMinimumSystemVersion"] == "14.0"
+    assert (tmp_path / "dmg-arguments.txt").read_text().splitlines()[-2:] == [
+        f"dist/OpenHeadMouse-macos-{arch}.dmg", "dmg-root",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("runner_os", "arch", "filename"),
+    [
+        ("Windows", "", "OpenHeadMouse-windows-amd64.exe"),
+        ("Linux", "", "OpenHeadMouse-linux-amd64"),
+        ("macOS", "arm64", "OpenHeadMouse-macos-arm64"),
+        ("macOS", "x86_64", "OpenHeadMouse-macos-x86_64"),
+    ],
+)
+def test_release_builds_only_full_application(tmp_path, runner_os, arch, filename):
+    workflow = yaml.safe_load(
+        Path(".github/workflows/build_release.yml").read_text(encoding="utf-8")
+    )
+    step = next(
+        step for step in workflow["jobs"]["build"]["steps"]
+        if step["name"] == "Build full OpenHeadMouse"
+    )
+    script = """
+python() {
+  printf "%s\\n" "$@" >> pyinstaller-arguments.txt
+  if [ "$RUNNER_OS" = Windows ]; then
+    touch dist/OpenHeadMouse.exe
+  else
+    touch dist/OpenHeadMouse
+  fi
+}
+xvfb-run() { shift; "$@"; }
+uname() { printf "%s\\n" "$MACOS_ARCH"; }
+lipo() { printf "%s\\n" "$MACOS_ARCH"; }
+""" + step["run"]
+    subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "RUNNER_OS": runner_os, "MACOS_ARCH": arch},
+        check=True, timeout=30,
+    )
+    assert sorted(path.name for path in (tmp_path / "dist").iterdir()) == [filename]
+    arguments = (tmp_path / "pyinstaller-arguments.txt").read_text().splitlines()
+    assert arguments[:2] == ["-m", "PyInstaller"]
+    assert arguments[-1] == "main.py"
+    assert "--exclude-module" not in arguments
+    assert arguments.count("--name") == 1
+    if runner_os == "macOS":
+        assert arguments[arguments.index("--target-architecture") + 1] == arch
+    assert ("--windowed" in arguments) == (runner_os == "Windows")
 
 
 def test_git_path_output_decodes_utf8_independently_of_windows_locale():

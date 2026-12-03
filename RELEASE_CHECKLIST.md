@@ -96,12 +96,13 @@ tools. Do not use real participant data.
 
 ## Experimental platforms
 
-- [ ] macOS 14+ arm64: packaged startup, Camera/Accessibility/Input Monitoring,
+- [ ] macOS 14+ arm64 and x86_64 (test each separately): packaged startup, Camera/Accessibility/Input Monitoring,
   Gatekeeper behaviour, real OpenGL playback, AirPods Terminal Motion permission,
   Swift/Xcode requirements, helper lifecycle and disconnect/reconnect.
 - [ ] Linux x64: Ubuntu 24.04/X11 startup, native shared-library requirements,
   input permissions, tray availability and `.deb` install/uninstall.
-- [ ] Do not advertise Intel/universal macOS or Wayland support without testing.
+- [ ] Do not claim validated Intel macOS support without testing; universal macOS
+  binaries and Wayland remain unsupported.
 
 ## Release presentation and approval
 

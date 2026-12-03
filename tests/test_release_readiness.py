@@ -139,7 +139,39 @@ def test_packaged_smoke_refuses_incomplete_editions(tmp_path, monkeypatch):
     from tools import smoke_release
 
     monkeypatch.setattr(sys, "argv", ["smoke_release.py", str(tmp_path)])
-    with pytest.raises(RuntimeError, match="Expected four"):
+    with pytest.raises(RuntimeError, match="Expected 4"):
+        smoke_release.main()
+
+
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "OpenHeadMouse-windows-amd64.exe",
+        "OpenHeadMouse-linux-amd64",
+        "OpenHeadMouse-macos-arm64",
+        "OpenHeadMouse-macos-x86_64",
+    ],
+)
+def test_packaged_smoke_checks_full_only_release(tmp_path, monkeypatch, filename):
+    from tools import smoke_release
+
+    (tmp_path / filename).touch()
+    monkeypatch.setattr(
+        sys, "argv", ["smoke_release.py", str(tmp_path), "--expected-count", "1"]
+    )
+    calls = []
+
+    def run(command, *, env, check, timeout):
+        assert command[:3] == [str(tmp_path / filename), "--smoke-test", "--config"]
+        assert Path(command[3]).is_file()
+        assert check is True and timeout == 60
+        calls.append(command)
+
+    monkeypatch.setattr(smoke_release.subprocess, "run", run)
+    smoke_release.main()
+    assert len(calls) == 1
+    (tmp_path / "DwellClick-linux-amd64").touch()
+    with pytest.raises(RuntimeError, match="Expected 1 release executables, found 2"):
         smoke_release.main()
 
 

@@ -27,6 +27,19 @@ publication is deferred pending the [LGPL/model review](../THIRD_PARTY_NOTICES.m
 The shared default configuration does not contain a recordings folder. Choose one
 in the application when prompted; existing recordings are not moved or deleted.
 
-GitHub builds use a macOS 15 Apple Silicon runner. Compatibility with macOS 14
-must still be checked on that OS before claiming support.
+## GitHub Actions release packages
+
+The release workflow builds only the full OpenHeadMouse application for Windows
+x64, Linux x64 and both macOS chip architectures. The local Windows script above
+continues to build all four editions.
+
+macOS builds run natively on separate macOS 15 runners: `macos-15` for Apple Silicon
+(`arm64`) and `macos-15-intel` for Intel (`x86_64`). Each job verifies the executable
+architecture and produces its own executable, DMG, notices ZIP and checksums so
+merged release assets do not overwrite each other. The DMGs contain
+`OpenHeadMouse.app`; choose the download matching the Mac's processor.
+
+Non-Windows release builds require a prebuilt SentencePiece wheel rather than
+compiling it from source. Compatibility with macOS 14 must still be checked on
+each architecture before claiming support.
 

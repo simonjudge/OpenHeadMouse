@@ -14,7 +14,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
 
   build:
-    name: Build ${{ matrix.platform }} editions
+    name: Build OpenHeadMouse (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     needs: checks
     timeout-minutes: 60
@@ -27,7 +27,11 @@ jobs:
           - os: ubuntu-24.04
             platform: Linux
           - os: macos-15
-            platform: macOS
+            platform: macOS-arm64
+            arch: arm64
+          - os: macos-15-intel
+            platform: macOS-x86_64
+            arch: x86_64
 
     steps:
       - name: Checkout Repository
@@ -64,7 +68,7 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             python -m pip install -r requirements-windows-py312.lock
           else
-            python -m pip install -r requirements-build.txt
+            python -m pip install --only-binary=sentencepiece -r requirements-build.txt
           fi
           python -m pip check
 
@@ -85,113 +89,54 @@ jobs:
         shell: bash
         run: test "$(python main.py --version)" = "${{ steps.ver.outputs.version }}"
 
-      - name: Build all editions
+      - name: Build full OpenHeadMouse
         shell: bash
+        env:
+          MACOS_ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p dist
-          for EDITION in full headmouse-only dwell-click session-viewer; do
-            PYINSTALLER_ARGS=(--noconfirm --clean --onefile)
-            if [ "$RUNNER_OS" = "Windows" ]; then
-              PYINSTALLER_ARGS+=(--windowed)
-            fi
+          PYINSTALLER_ARGS=(--noconfirm --clean --onefile --name OpenHeadMouse)
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            PYINSTALLER_ARGS+=(--windowed)
+            DATA_SEPARATOR=";"
+          else
+            DATA_SEPARATOR=":"
+          fi
+          PYINSTALLER_ARGS+=(
+            --add-data "build/release-notices${DATA_SEPARATOR}release-notices"
+            --add-data "config.json${DATA_SEPARATOR}."
+            --add-data "models/face_landmarker.task${DATA_SEPARATOR}models"
+            --add-data "models/openseeface/mnv3_detection_opt.onnx${DATA_SEPARATOR}models/openseeface"
+            --add-data "models/openseeface/lm_model3_opt.onnx${DATA_SEPARATOR}models/openseeface"
+            --add-data "models/canonical_face_model.obj${DATA_SEPARATOR}models"
+            --hidden-import mediapipe.tasks.c
+            --collect-binaries mediapipe
+            --collect-binaries onnxruntime
+          )
+          if [ "$RUNNER_OS" = "Windows" ] || [ "$RUNNER_OS" = "macOS" ]; then
+            PYINSTALLER_ARGS+=(--add-data "native/sony-head-tracker/archives${DATA_SEPARATOR}native/sony-head-tracker/archives")
+          fi
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            test "$(uname -m)" = "$MACOS_ARCH"
+            PYINSTALLER_ARGS+=(
+              --target-architecture "$MACOS_ARCH"
+              --add-data "providers/airpods/swift_src/main.swift:providers/airpods/swift_src"
+            )
+          fi
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a python -m PyInstaller "${PYINSTALLER_ARGS[@]}" main.py
+          else
+            python -m PyInstaller "${PYINSTALLER_ARGS[@]}" main.py
+          fi
 
-            case "$EDITION" in
-              full)
-                APP_NAME="OpenHeadMouse"
-                ENTRY_POINT="main.py"
-                ;;
-              headmouse-only)
-                APP_NAME="OpenHeadMouseHeadOnly"
-                ENTRY_POINT="main.py"
-                PYINSTALLER_ARGS+=(--exclude-module fitts_law --exclude-module session_viewer)
-                ;;
-              dwell-click)
-                APP_NAME="DwellClick"
-                ENTRY_POINT="dwell_click/__main__.py"
-                ;;
-              session-viewer)
-                APP_NAME="SessionViewer"
-                ENTRY_POINT="session_viewer/__main__.py"
-                ;;
-            esac
-
-            PYINSTALLER_ARGS+=(--name "$APP_NAME")
-            if [ "$RUNNER_OS" = "Windows" ]; then
-              PYINSTALLER_ARGS+=(--add-data "build/release-notices;release-notices")
-            else
-              PYINSTALLER_ARGS+=(--add-data "build/release-notices:release-notices")
-            fi
-            if [ "$EDITION" = "full" ] || [ "$EDITION" = "headmouse-only" ]; then
-              if [ "$RUNNER_OS" = "Windows" ]; then
-                PYINSTALLER_ARGS+=(
-                  --add-data "config.json;."
-                  --add-data "models/face_landmarker.task;models"
-                  --add-data "models/openseeface/mnv3_detection_opt.onnx;models/openseeface"
-                  --add-data "models/openseeface/lm_model3_opt.onnx;models/openseeface"
-                  --add-data "native/sony-head-tracker/archives;native/sony-head-tracker/archives"
-                )
-              else
-                PYINSTALLER_ARGS+=(
-                  --add-data "config.json:."
-                  --add-data "models/face_landmarker.task:models"
-                  --add-data "models/openseeface/mnv3_detection_opt.onnx:models/openseeface"
-                  --add-data "models/openseeface/lm_model3_opt.onnx:models/openseeface"
-                )
-              fi
-              if [ "$RUNNER_OS" = "macOS" ]; then
-                PYINSTALLER_ARGS+=(
-                  --add-data "providers/airpods/swift_src/main.swift:providers/airpods/swift_src"
-                  --add-data "native/sony-head-tracker/archives:native/sony-head-tracker/archives"
-                )
-              fi
-              PYINSTALLER_ARGS+=(
-                --hidden-import mediapipe.tasks.c
-                --collect-binaries mediapipe
-                --collect-binaries onnxruntime
-              )
-            fi
-            if [ "$EDITION" = "full" ] || [ "$EDITION" = "session-viewer" ]; then
-              if [ "$RUNNER_OS" = "Windows" ]; then
-                PYINSTALLER_ARGS+=(--add-data "models/canonical_face_model.obj;models")
-              else
-                PYINSTALLER_ARGS+=(--add-data "models/canonical_face_model.obj:models")
-              fi
-            fi
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              xvfb-run -a python -m PyInstaller "${PYINSTALLER_ARGS[@]}" "$ENTRY_POINT"
-            else
-              python -m PyInstaller "${PYINSTALLER_ARGS[@]}" "$ENTRY_POINT"
-            fi
-
-            if [ "$RUNNER_OS" = "Windows" ]; then
-              EXTENSION=".exe"
-              case "$EDITION" in
-                full) BINARY_NAME="OpenHeadMouse-windows-amd64.exe" ;;
-                headmouse-only) BINARY_NAME="OpenHeadMouse-headmouse-only-windows-amd64.exe" ;;
-                dwell-click) BINARY_NAME="DwellClick-windows-amd64.exe" ;;
-                session-viewer) BINARY_NAME="SessionViewer-windows-amd64.exe" ;;
-              esac
-            elif [ "$RUNNER_OS" = "Linux" ]; then
-              EXTENSION=""
-              case "$EDITION" in
-                full) BINARY_NAME="OpenHeadMouse-linux-amd64" ;;
-                headmouse-only) BINARY_NAME="OpenHeadMouse-headmouse-only-linux-amd64" ;;
-                dwell-click) BINARY_NAME="DwellClick-linux-amd64" ;;
-                session-viewer) BINARY_NAME="SessionViewer-linux-amd64" ;;
-              esac
-            else
-              EXTENSION=""
-              case "$EDITION" in
-                full) BINARY_NAME="OpenHeadMouse-macos-arm64" ;;
-                headmouse-only) BINARY_NAME="OpenHeadMouse-headmouse-only-macos-arm64" ;;
-                dwell-click) BINARY_NAME="DwellClick-macos-arm64" ;;
-                session-viewer) BINARY_NAME="SessionViewer-macos-arm64" ;;
-              esac
-              test "$(uname -m)" = "arm64"
-              test "$(lipo -archs "dist/${APP_NAME}")" = "arm64"
-            fi
-            mv "dist/${APP_NAME}${EXTENSION}" "dist/${BINARY_NAME}"
-          done
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            mv dist/OpenHeadMouse.exe dist/OpenHeadMouse-windows-amd64.exe
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            mv dist/OpenHeadMouse dist/OpenHeadMouse-linux-amd64
+          else
+            test "$(lipo -archs dist/OpenHeadMouse)" = "$MACOS_ARCH"
+            mv dist/OpenHeadMouse "dist/OpenHeadMouse-macos-${MACOS_ARCH}"
+          fi
 
       - name: Smoke test packaged apps without input control
         shell: bash
@@ -202,77 +147,41 @@ jobs:
           export LOCALAPPDATA="$RUNNER_TEMP/openheadmouse-smoke"
           export XDG_CONFIG_HOME="$RUNNER_TEMP/openheadmouse-smoke"
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a python tools/smoke_release.py dist
+            xvfb-run -a python tools/smoke_release.py dist --expected-count 1
           else
-            python tools/smoke_release.py dist
+            python tools/smoke_release.py dist --expected-count 1
           fi
 
-      - name: Build Windows Installers (Inno Setup)
+      - name: Build Windows Installer (Inno Setup)
         if: runner.os == 'Windows'
         shell: powershell
         run: |
           choco install innosetup --no-progress -y
-          $editions = @(
-            [pscustomobject]@{
-              AppName = "OpenHeadMouse"
-              Version = "${{ steps.ver.outputs.clean }}"
-              InstallDir = "OpenHeadMouse"
-              SetupName = "OpenHeadMouse-windows-amd64-setup"
-              Binary = "OpenHeadMouse-windows-amd64.exe"
-              ExeName = "OpenHeadMouse.exe"
-            },
-            [pscustomobject]@{
-              AppName = "OpenHeadMouse (HeadMouse-only)"
-              Version = "${{ steps.ver.outputs.clean }}"
-              InstallDir = "OpenHeadMouse HeadMouse-only"
-              SetupName = "OpenHeadMouse-headmouse-only-windows-amd64-setup"
-              Binary = "OpenHeadMouse-headmouse-only-windows-amd64.exe"
-              ExeName = "OpenHeadMouse.exe"
-            },
-            [pscustomobject]@{
-              AppName = "Dwell Click"
-              Version = "${{ steps.ver.outputs.clean }}"
-              InstallDir = "Dwell Click"
-              SetupName = "DwellClick-windows-amd64-setup"
-              Binary = "DwellClick-windows-amd64.exe"
-              ExeName = "DwellClick.exe"
-            },
-            [pscustomobject]@{
-              AppName = "Session Viewer"
-              Version = "${{ steps.ver.outputs.clean }}"
-              InstallDir = "Session Viewer"
-              SetupName = "SessionViewer-windows-amd64-setup"
-              Binary = "SessionViewer-windows-amd64.exe"
-              ExeName = "SessionViewer.exe"
-            }
-          )
-          foreach ($edition in $editions) {
-            $script = @"
+          $script = @"
           [Setup]
-          AppName=$($edition.AppName)
-          AppVersion=$($edition.Version)
-          DefaultDirName={autopf}\$($edition.InstallDir)
-          DefaultGroupName=$($edition.AppName)
+          AppName=OpenHeadMouse
+          AppVersion=${{ steps.ver.outputs.clean }}
+          DefaultDirName={autopf}\OpenHeadMouse
+          DefaultGroupName=OpenHeadMouse
           OutputDir=dist
-          OutputBaseFilename=$($edition.SetupName)
+          OutputBaseFilename=OpenHeadMouse-windows-amd64-setup
           Compression=lzma
           SolidCompression=yes
           WizardStyle=modern
 
           [Files]
-          Source: "dist\$($edition.Binary)"; DestDir: "{app}"; DestName: "$($edition.ExeName)"; Flags: ignoreversion
+          Source: "dist\OpenHeadMouse-windows-amd64.exe"; DestDir: "{app}"; DestName: "OpenHeadMouse.exe"; Flags: ignoreversion
           Source: "build\release-notices\*"; DestDir: "{app}\release-notices"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
-          Name: "{group}\$($edition.AppName)"; Filename: "{app}\$($edition.ExeName)"
-          Name: "{autodesktop}\$($edition.AppName)"; Filename: "{app}\$($edition.ExeName)"
+          Name: "{group}\OpenHeadMouse"; Filename: "{app}\OpenHeadMouse.exe"
+          Name: "{autodesktop}\OpenHeadMouse"; Filename: "{app}\OpenHeadMouse.exe"
           "@
-            Set-Content -Path installer.iss -Value $script -Encoding ASCII
-            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          Set-Content -Path installer.iss -Value $script -Encoding ASCII
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Linux .deb packages
+      - name: Build Linux .deb package
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -282,130 +191,55 @@ jobs:
           mkdir -p pkg/usr/local/bin
 
           VERSION="${{ steps.ver.outputs.clean }}"
-          for EDITION in full headmouse-only dwell-click session-viewer; do
-            case "$EDITION" in
-              full)
-                BINARY_NAME="OpenHeadMouse-linux-amd64"
-                PACKAGE_NAME="openheadmouse"
-                OUTPUT_NAME="OpenHeadMouse-linux-amd64.deb"
-                EXECUTABLE_NAME="OpenHeadMouse"
-                DESCRIPTION="OpenHeadMouse full edition"
-                ;;
-              headmouse-only)
-                BINARY_NAME="OpenHeadMouse-headmouse-only-linux-amd64"
-                PACKAGE_NAME="openheadmouse-headmouse-only"
-                OUTPUT_NAME="OpenHeadMouse-headmouse-only-linux-amd64.deb"
-                EXECUTABLE_NAME="OpenHeadMouseHeadOnly"
-                DESCRIPTION="OpenHeadMouse headmouse-only edition"
-                ;;
-              dwell-click)
-                BINARY_NAME="DwellClick-linux-amd64"
-                PACKAGE_NAME="dwell-click"
-                OUTPUT_NAME="DwellClick-linux-amd64.deb"
-                EXECUTABLE_NAME="DwellClick"
-                DESCRIPTION="Dwell Click standalone application"
-                ;;
-              session-viewer)
-                BINARY_NAME="SessionViewer-linux-amd64"
-                PACKAGE_NAME="session-viewer"
-                OUTPUT_NAME="SessionViewer-linux-amd64.deb"
-                EXECUTABLE_NAME="SessionViewer"
-                DESCRIPTION="OpenHeadMouse Session Viewer standalone application"
-                ;;
-            esac
-            cp "dist/${BINARY_NAME}" "pkg/usr/local/bin/${EXECUTABLE_NAME}"
-            chmod +x "pkg/usr/local/bin/${EXECUTABLE_NAME}"
-            mkdir -p "pkg/usr/share/doc/${PACKAGE_NAME}"
-            cp -R build/release-notices/. "pkg/usr/share/doc/${PACKAGE_NAME}/"
-            DEB_DEPENDENCIES=(
-              --depends libegl1
-              --depends libgl1
-              --depends libxcb-cursor0
-              --depends libxcb-icccm4
-              --depends libxcb-keysyms1
-              --depends libxcb-shape0
-              --depends libxkbcommon-x11-0
-            )
-            if [[ "$EDITION" == "full" || "$EDITION" == "dwell-click" ]]; then
-              DEB_DEPENDENCIES+=(--depends libatspi2.0-0)
-            fi
-            fpm -s dir -t deb \
-              -n "$PACKAGE_NAME" \
-              -v "$VERSION" \
-              --architecture amd64 \
-              --description "$DESCRIPTION" \
-              "${DEB_DEPENDENCIES[@]}" \
-              -C pkg \
-              -p "dist/${OUTPUT_NAME}" \
-              "usr/local/bin/${EXECUTABLE_NAME}" \
-              "usr/share/doc/${PACKAGE_NAME}"
-          done
+          cp dist/OpenHeadMouse-linux-amd64 pkg/usr/local/bin/OpenHeadMouse
+          chmod +x pkg/usr/local/bin/OpenHeadMouse
+          mkdir -p pkg/usr/share/doc/openheadmouse
+          cp -R build/release-notices/. pkg/usr/share/doc/openheadmouse/
+          fpm -s dir -t deb \
+            -n openheadmouse \
+            -v "$VERSION" \
+            --architecture amd64 \
+            --description "OpenHeadMouse full edition" \
+            --depends libegl1 \
+            --depends libgl1 \
+            --depends libxcb-cursor0 \
+            --depends libxcb-icccm4 \
+            --depends libxcb-keysyms1 \
+            --depends libxcb-shape0 \
+            --depends libxkbcommon-x11-0 \
+            --depends libatspi2.0-0 \
+            -C pkg \
+            -p dist/OpenHeadMouse-linux-amd64.deb \
+            usr/local/bin/OpenHeadMouse \
+            usr/share/doc/openheadmouse
 
-      - name: Build macOS .app bundles and DMGs
+      - name: Build macOS .app bundle and DMG
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          MACOS_ARCH: ${{ matrix.arch }}
         run: |
           brew update
           brew install create-dmg
           VERSION="${{ steps.ver.outputs.clean }}"
 
-          for EDITION in full headmouse-only dwell-click session-viewer; do
-            case "$EDITION" in
-              full)
-                BINARY_NAME="OpenHeadMouse-macos-arm64"
-                APP_NAME="OpenHeadMouse"
-                DISPLAY_NAME="OpenHeadMouse"
-                BUNDLE_ID="io.github.simonjudge.openheadmouse"
-                EXECUTABLE_NAME="OpenHeadMouse"
-                DMG_NAME="OpenHeadMouse-macos-arm64.dmg"
-                VOLUME_NAME="OpenHeadMouse"
-                ;;
-              headmouse-only)
-                BINARY_NAME="OpenHeadMouse-headmouse-only-macos-arm64"
-                APP_NAME="OpenHeadMouse-HeadMouse-only"
-                DISPLAY_NAME="OpenHeadMouse HeadMouse-only"
-                BUNDLE_ID="io.github.simonjudge.openheadmouse.headmouseonly"
-                EXECUTABLE_NAME="OpenHeadMouse"
-                DMG_NAME="OpenHeadMouse-headmouse-only-macos-arm64.dmg"
-                VOLUME_NAME="OpenHeadMouse HeadMouse-only"
-                ;;
-              dwell-click)
-                BINARY_NAME="DwellClick-macos-arm64"
-                APP_NAME="DwellClick"
-                DISPLAY_NAME="Dwell Click"
-                BUNDLE_ID="io.github.simonjudge.dwellclick"
-                EXECUTABLE_NAME="DwellClick"
-                DMG_NAME="DwellClick-macos-arm64.dmg"
-                VOLUME_NAME="Dwell Click"
-                ;;
-              session-viewer)
-                BINARY_NAME="SessionViewer-macos-arm64"
-                APP_NAME="SessionViewer"
-                DISPLAY_NAME="Session Viewer"
-                BUNDLE_ID="io.github.simonjudge.sessionviewer"
-                EXECUTABLE_NAME="SessionViewer"
-                DMG_NAME="SessionViewer-macos-arm64.dmg"
-                VOLUME_NAME="Session Viewer"
-                ;;
-            esac
+          APP_ROOT="dist/OpenHeadMouse.app"
+          mkdir -p "$APP_ROOT/Contents/MacOS" "$APP_ROOT/Contents/Resources"
+          cp "dist/OpenHeadMouse-macos-${MACOS_ARCH}" "$APP_ROOT/Contents/MacOS/OpenHeadMouse"
+          chmod +x "$APP_ROOT/Contents/MacOS/OpenHeadMouse"
+          cp -R build/release-notices "$APP_ROOT/Contents/Resources/"
 
-            APP_ROOT="dist/${APP_NAME}.app"
-            mkdir -p "$APP_ROOT/Contents/MacOS" "$APP_ROOT/Contents/Resources"
-            cp "dist/${BINARY_NAME}" "$APP_ROOT/Contents/MacOS/${EXECUTABLE_NAME}"
-            chmod +x "$APP_ROOT/Contents/MacOS/${EXECUTABLE_NAME}"
-            cp -R build/release-notices "$APP_ROOT/Contents/Resources/"
-
-            cat > "$APP_ROOT/Contents/Info.plist" <<PLIST
+          cat > "$APP_ROOT/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-            <key>CFBundleName</key><string>${DISPLAY_NAME}</string>
-            <key>CFBundleDisplayName</key><string>${DISPLAY_NAME}</string>
-            <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
+            <key>CFBundleName</key><string>OpenHeadMouse</string>
+            <key>CFBundleDisplayName</key><string>OpenHeadMouse</string>
+            <key>CFBundleIdentifier</key><string>io.github.simonjudge.openheadmouse</string>
             <key>CFBundleVersion</key><string>${VERSION}</string>
             <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-            <key>CFBundleExecutable</key><string>${EXECUTABLE_NAME}</string>
+            <key>CFBundleExecutable</key><string>OpenHeadMouse</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSCameraUsageDescription</key><string>Estimate head movements locally from your camera.</string>
@@ -415,18 +249,16 @@ jobs:
           </plist>
           PLIST
 
-            DMG_ROOT="dmg-root-${EDITION}"
-            mkdir -p "$DMG_ROOT"
-            cp -R "$APP_ROOT" "$DMG_ROOT/${APP_NAME}.app"
-            create-dmg \
-              --volname "$VOLUME_NAME" \
-              --window-size 640 420 \
-              --icon-size 100 \
-              --icon "${APP_NAME}.app" 170 190 \
-              --app-drop-link 470 190 \
-              "dist/${DMG_NAME}" \
-              "$DMG_ROOT"
-          done
+          mkdir -p dmg-root
+          cp -R "$APP_ROOT" dmg-root/OpenHeadMouse.app
+          create-dmg \
+            --volname OpenHeadMouse \
+            --window-size 640 420 \
+            --icon-size 100 \
+            --icon OpenHeadMouse.app 170 190 \
+            --app-drop-link 470 190 \
+            "dist/OpenHeadMouse-macos-${MACOS_ARCH}.dmg" \
+            dmg-root
 
       - name: Package notices and checksums
         shell: bash
@@ -467,7 +299,9 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
           body: |
-            Windows-first release candidate. Linux and macOS arm64 builds are experimental.
+            Full OpenHeadMouse application, including dwell clicking, Fitts' Law tasks and session playback.
+            Windows-first release candidate. Linux and macOS builds are experimental.
+            macOS downloads are separate: arm64 for Apple Silicon, x86_64 for Intel (macOS 14+).
             Do not publish this draft until the release checklist and LGPL/model redistribution review are complete.
             Downloads are unsigned. Verify SHA-256 checksums before running.
         env:
