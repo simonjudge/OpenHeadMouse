@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import subprocess
 import sys
 
@@ -9,6 +10,37 @@ import yaml
 
 from fitts_law import fitts_settings
 from tools.check_publication import _decode_git_output
+
+
+@pytest.fixture
+def release_bash():
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        if git is None:
+            pytest.fail("Release script tests require Git for Windows.")
+        bash = Path(git).resolve().parents[1] / "bin" / "bash.exe"
+        if not bash.is_file():
+            pytest.fail(f"Git Bash was not found at {bash}; WSL Bash is not supported.")
+        return str(bash)
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.fail("Release script tests require Bash.")
+    return bash
+
+
+def test_release_bash_selects_git_bash_instead_of_wsl(tmp_path, monkeypatch, request):
+    git_root = tmp_path / "Git"
+    git = git_root / "cmd" / "git.exe"
+    bash = git_root / "bin" / "bash.exe"
+    for executable in (git, bash):
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        executable.touch()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(
+        shutil, "which",
+        lambda name: str(git) if name == "git" else str(tmp_path / "System32" / "bash.exe"),
+    )
+    assert request.getfixturevalue("release_bash") == str(bash)
 
 
 @pytest.mark.parametrize(
@@ -52,7 +84,7 @@ def test_linux_deb_declares_runtime_libraries_for_accessibility_and_qt():
 
 
 @pytest.mark.parametrize("arch", ["arm64", "x86_64"])
-def test_macos_release_packages_matching_architecture(tmp_path, arch):
+def test_macos_release_packages_matching_architecture(tmp_path, arch, release_bash):
     workflow = yaml.safe_load(
         Path(".github/workflows/build_release.yml").read_text(encoding="utf-8")
     )
@@ -79,7 +111,7 @@ def test_macos_release_packages_matching_architecture(tmp_path, arch):
         + step["run"].replace("${{ steps.ver.outputs.clean }}", "0.2.0")
     )
     subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", script],
+        [release_bash, "-e", "-o", "pipefail", "-c", script],
         cwd=tmp_path, env={**os.environ, "MACOS_ARCH": arch}, check=True, timeout=30,
     )
     app = tmp_path / "dmg-root" / "OpenHeadMouse.app" / "Contents"
@@ -103,7 +135,7 @@ def test_macos_release_packages_matching_architecture(tmp_path, arch):
         ("macOS", "x86_64", "OpenHeadMouse-macos-x86_64"),
     ],
 )
-def test_release_builds_only_full_application(tmp_path, runner_os, arch, filename):
+def test_release_builds_only_full_application(tmp_path, runner_os, arch, filename, release_bash):
     workflow = yaml.safe_load(
         Path(".github/workflows/build_release.yml").read_text(encoding="utf-8")
     )
@@ -125,7 +157,7 @@ uname() { printf "%s\\n" "$MACOS_ARCH"; }
 lipo() { printf "%s\\n" "$MACOS_ARCH"; }
 """ + step["run"]
     subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", script],
+        [release_bash, "-e", "-o", "pipefail", "-c", script],
         cwd=tmp_path,
         env={**os.environ, "RUNNER_OS": runner_os, "MACOS_ARCH": arch},
         check=True, timeout=30,

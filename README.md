@@ -695,6 +695,8 @@ supported X display/context. GUI launchers enable shared OpenGL contexts before 
 the application, so closing and reopening viewers does not invalidate cached shaders.
 CI runs these checks
 before packaging. The publication check is pattern-based and not an exhaustive audit.
+Release workflow script tests require Bash. On Windows they use Git Bash from a
+standard Git for Windows installation, not the Windows Subsystem for Linux launcher.
 
 Camera, xIMU3, AirPods, global hotkey, and native Swift helper behavior require the
 corresponding hardware and macOS permissions; the protocol and provider unit tests run
