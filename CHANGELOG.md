@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.2.0-rc.3 (in preparation)
+
+- Align the application and local installer version with the `v0.2.0-rc.3` tag
+  for the release-version gate. The earlier `v0.2.0-rc.2` tag points to a commit
+  that reports `0.2.0-rc.1` and cannot pass that gate.
+
 ## 0.2.0-rc.1 (in preparation)
 
 First public-release candidate for OpenHeadMouse (formerly HeadMouse).
