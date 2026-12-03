@@ -4,12 +4,26 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import pytest
 
 from core.model_assets import download_verified
 from tools.check_publication import findings
+
+
+def test_application_version_matches_release_candidate():
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, str(root / "main.py"), "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.stdout.strip() == "0.2.0-rc.2"
+    assert result.stderr == ""
 
 
 def test_verified_download_checks_existing_asset_without_network(tmp_path, monkeypatch):
