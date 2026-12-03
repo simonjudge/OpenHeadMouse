@@ -10,7 +10,7 @@ recording, replaying and analysing pointing performance. Use a webcam, xIMU3,
 supported AirPods (macOS only), or compatible Sony headphones through a managed
 Sony Head Tracker bridge (Windows 11/macOS 14+), with optional dwell clicking.
 
-**First release in preparation: `0.2.0-rc.2`.** This is experimental assistive and
+**First release in preparation: `0.2.0-rc.3`.** This is experimental assistive and
 research software, not a certified medical device or a validated clinical assessment.
 Keep another way to control the computer available while testing. Stop if movement
 causes discomfort.

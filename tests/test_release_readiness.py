@@ -22,7 +22,7 @@ def test_application_version_matches_release_candidate():
         text=True,
         timeout=30,
     )
-    assert result.stdout.strip() == "0.2.0-rc.2"
+    assert result.stdout.strip() == "0.2.0-rc.3"
     assert result.stderr == ""
 
 
