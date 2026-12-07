@@ -5,11 +5,11 @@ and PyInstaller into your build environment:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-windows-py312.lock
-.\build-release.ps1 -Version 0.2.0-rc.3
+.\build-release.ps1 -Version 0.2.0-rc.4
 ```
 
 Run these commands in PowerShell from the project root. If script execution is blocked,
-use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 0.2.0-rc.3`.
+use `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 0.2.0-rc.4`.
 The script builds all four editions without console windows, then compiles their installers.
 Executables and `*-setup.exe` installers are written to `dist`. Generated specs and Inno Setup
 definitions go under `build/local-release`, leaving existing root-level specs untouched.
@@ -35,9 +35,13 @@ continues to build all four editions.
 
 macOS builds run natively on separate macOS 15 runners: `macos-15` for Apple Silicon
 (`arm64`) and `macos-15-intel` for Intel (`x86_64`). Each job verifies the executable
-architecture and produces its own executable, DMG, notices ZIP and checksums so
+architecture and produces its own executable ZIP, DMG, notices ZIP and checksums so
 merged release assets do not overwrite each other. The DMGs contain
-`OpenHeadMouse.app`; choose the download matching the Mac's processor.
+`OpenHeadMouse.app`; choose the download matching the Mac's processor. The app bundle
+is ad-hoc signed after assembly, but is not Developer ID signed or notarized. The
+workflow verifies its signature and smoke-tests the app from the mounted DMG and
+the executable extracted from the ZIP. macOS will warn users and require approval in
+Privacy & Security.
 
 Non-Windows release builds require a prebuilt SentencePiece wheel rather than
 compiling it from source. Compatibility with macOS 14 must still be checked on

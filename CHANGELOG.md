@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.2.0-rc.4 (in preparation)
+
+- Sign the assembled macOS app bundle ad hoc, distribute the portable executable
+  in a ZIP, and verify both downloads after packaging. The app remains unnotarized.
+
 ## 0.2.0-rc.3 (in preparation)
 
 - Align the application and local installer version with the `v0.2.0-rc.3` tag

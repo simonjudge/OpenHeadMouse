@@ -148,6 +148,8 @@ jobs:
           export XDG_CONFIG_HOME="$RUNNER_TEMP/openheadmouse-smoke"
           if [ "$RUNNER_OS" = "Linux" ]; then
             xvfb-run -a python tools/smoke_release.py dist --expected-count 1
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            python tools/smoke_release.py dist --expected-count 1 --timeout 300
           else
             python tools/smoke_release.py dist --expected-count 1
           fi
@@ -249,6 +251,9 @@ jobs:
           </plist>
           PLIST
 
+          codesign --force --sign - "$APP_ROOT"
+          codesign --verify --deep --strict --verbose=2 "$APP_ROOT"
+
           mkdir -p dmg-root
           cp -R "$APP_ROOT" dmg-root/OpenHeadMouse.app
           create-dmg \
@@ -259,6 +264,31 @@ jobs:
             --app-drop-link 470 190 \
             "dist/OpenHeadMouse-macos-${MACOS_ARCH}.dmg" \
             dmg-root
+          zip -j "dist/OpenHeadMouse-macos-${MACOS_ARCH}.zip" \
+            "dist/OpenHeadMouse-macos-${MACOS_ARCH}"
+
+      - name: Verify macOS release downloads
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_ARCH: ${{ matrix.arch }}
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          TEST_ROOT="$RUNNER_TEMP/openheadmouse-package-test"
+          mkdir -p "$TEST_ROOT/mount" "$TEST_ROOT/portable"
+          hdiutil attach -readonly -nobrowse -mountpoint "$TEST_ROOT/mount" \
+            "dist/OpenHeadMouse-macos-${MACOS_ARCH}.dmg"
+          trap 'hdiutil detach "$TEST_ROOT/mount"' EXIT
+          APP="$TEST_ROOT/mount/OpenHeadMouse.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          python tools/smoke_release.py "$APP" --app --expected-count 1 --timeout 300
+          hdiutil detach "$TEST_ROOT/mount"
+          trap - EXIT
+
+          unzip -q "dist/OpenHeadMouse-macos-${MACOS_ARCH}.zip" -d "$TEST_ROOT/portable"
+          test -x "$TEST_ROOT/portable/OpenHeadMouse-macos-${MACOS_ARCH}"
+          python tools/smoke_release.py "$TEST_ROOT/portable" --expected-count 1 --timeout 300
+          rm "dist/OpenHeadMouse-macos-${MACOS_ARCH}"
 
       - name: Package notices and checksums
         shell: bash
@@ -302,7 +332,9 @@ jobs:
             Full OpenHeadMouse application, including dwell clicking, Fitts' Law tasks and session playback.
             Windows-first release candidate. Linux and macOS builds are experimental.
             macOS downloads are separate: arm64 for Apple Silicon, x86_64 for Intel (macOS 14+).
+            Install the app from the DMG; the ZIP contains a command-line executable.
+            macOS apps are ad-hoc signed, not notarized, and require approval in Privacy & Security.
             Do not publish this draft until the release checklist and LGPL/model redistribution review are complete.
-            Downloads are unsigned. Verify SHA-256 checksums before running.
+            Downloads are not signed by a verified developer. Verify SHA-256 checksums before running.
         env:
           GITHUB_TOKEN: ${{ github.token }}
