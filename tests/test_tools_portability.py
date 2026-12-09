@@ -10,6 +10,7 @@ import yaml
 
 from fitts_law import fitts_settings
 from tools.check_publication import _decode_git_output
+from tools import smoke_release
 
 
 @pytest.fixture
@@ -108,6 +109,9 @@ def test_macos_release_packages_matching_architecture(tmp_path, arch, release_ba
     script = (
         'brew() { :; }\n'
         'create-dmg() { printf "%s\\n" "$@" > dmg-arguments.txt; }\n'
+        'codesign() { test -f dist/OpenHeadMouse.app/Contents/Info.plist; '
+        'printf "%s\\n" "$*" >> codesign-arguments.txt; }\n'
+        'zip() { printf "%s\\n" "$@" > zip-arguments.txt; }\n'
         + step["run"].replace("${{ steps.ver.outputs.clean }}", "0.2.0")
     )
     subprocess.run(
@@ -124,6 +128,89 @@ def test_macos_release_packages_matching_architecture(tmp_path, arch, release_ba
     assert (tmp_path / "dmg-arguments.txt").read_text().splitlines()[-2:] == [
         f"dist/OpenHeadMouse-macos-{arch}.dmg", "dmg-root",
     ]
+    assert (tmp_path / "codesign-arguments.txt").read_text().splitlines() == [
+        "--force --sign - dist/OpenHeadMouse.app",
+        "--verify --deep --strict --verbose=2 dist/OpenHeadMouse.app",
+    ]
+    assert (tmp_path / "zip-arguments.txt").read_text().splitlines() == [
+        "-j", f"dist/OpenHeadMouse-macos-{arch}.zip",
+        f"dist/OpenHeadMouse-macos-{arch}",
+    ]
+
+
+@pytest.mark.parametrize("failure", ["none", "signature", "app", "zip-mode", "portable"])
+def test_macos_package_verification_gates_release(tmp_path, release_bash, failure):
+    workflow = yaml.safe_load(
+        Path(".github/workflows/build_release.yml").read_text(encoding="utf-8")
+    )
+    step = next(
+        step for step in workflow["jobs"]["build"]["steps"]
+        if step["name"] == "Verify macOS release downloads"
+    )
+    executable = (
+        tmp_path / "temp" / "openheadmouse-package-test" / "mount"
+        / "OpenHeadMouse.app" / "Contents" / "MacOS" / "OpenHeadMouse"
+    )
+    executable.parent.mkdir(parents=True)
+    executable.write_text('#!/bin/sh\n[ "$FAILURE" != app ]\n')
+    executable.chmod(0o755)
+    binary = tmp_path / "dist" / "OpenHeadMouse-macos-x86_64"
+    binary.parent.mkdir()
+    binary.touch()
+    script = """
+hdiutil() { printf '%s\\n' "$1" >> hdiutil-calls.txt; }
+codesign() { [ "$FAILURE" != signature ]; }
+unzip() {
+  touch "$4/OpenHeadMouse-macos-x86_64"
+  if [ "$FAILURE" != zip-mode ]; then chmod +x "$4/OpenHeadMouse-macos-x86_64"; fi
+}
+python() {
+  if [ "$3" = --app ]; then
+    "$2/Contents/MacOS/OpenHeadMouse"
+  else
+    [ "$FAILURE" != portable ]
+  fi
+}
+""" + step["run"]
+    result = subprocess.run(
+        [release_bash, "-e", "-o", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            **os.environ, "MACOS_ARCH": "x86_64", "FAILURE": failure,
+            "RUNNER_TEMP": str(tmp_path / "temp"),
+        },
+        capture_output=True, text=True, timeout=30,
+    )
+    assert (result.returncode == 0) == (failure == "none"), result.stderr
+    assert binary.exists() == (failure != "none")
+    assert (tmp_path / "hdiutil-calls.txt").read_text().splitlines() == [
+        "attach", "detach",
+    ]
+
+
+@pytest.mark.parametrize("app", [False, True])
+def test_smoke_release_passes_config_and_timeout(tmp_path, monkeypatch, app):
+    if app:
+        target = tmp_path / "OpenHeadMouse.app"
+        executable = target / "Contents" / "MacOS" / "OpenHeadMouse"
+    else:
+        target = tmp_path
+        executable = target / "OpenHeadMouse-macos-x86_64"
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    executable.touch()
+    arguments = ["smoke_release", str(target), "--expected-count", "1", "--timeout", "300"]
+    if app:
+        arguments.append("--app")
+    monkeypatch.setattr(sys, "argv", arguments)
+    calls = []
+
+    def run(command, *, env, check, timeout):
+        assert Path(command[-1]).is_file()
+        calls.append((command[:-1], check, timeout))
+
+    monkeypatch.setattr(smoke_release.subprocess, "run", run)
+    smoke_release.main()
+    assert calls == [([str(executable.resolve()), "--smoke-test", "--config"], True, 300)]
 
 
 @pytest.mark.parametrize(

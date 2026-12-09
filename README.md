@@ -10,7 +10,7 @@ recording, replaying and analysing pointing performance. Use a webcam, xIMU3,
 supported AirPods (macOS only), or compatible Sony headphones through a managed
 Sony Head Tracker bridge (Windows 11/macOS 14+), with optional dwell clicking.
 
-**First release in preparation: `0.2.0-rc.3`.** This is experimental assistive and
+**First release in preparation: `0.2.0-rc.4`.** This is experimental assistive and
 research software, not a certified medical device or a validated clinical assessment.
 Keep another way to control the computer available while testing. Stop if movement
 causes discomfort.
@@ -110,12 +110,16 @@ clicking, the Fitts' Law test suite and the session viewer. Tagged builds create
 
 - **Windows x64** — portable EXE and installer.
 - **Linux x64** — executable and `.deb` package.
-- **macOS 14+ Apple Silicon** — executable and `OpenHeadMouse-macos-arm64.dmg`.
-- **macOS 14+ Intel** — executable and `OpenHeadMouse-macos-x86_64.dmg`.
+- **macOS 14+ Apple Silicon** — portable executable ZIP and `OpenHeadMouse-macos-arm64.dmg`.
+- **macOS 14+ Intel** — portable executable ZIP and `OpenHeadMouse-macos-x86_64.dmg`.
 
 Choose the macOS download matching your chip in **About This Mac**. The two DMGs
 contain the same application but are not interchangeable. Each Mac architecture has
 its own `SHA256SUMS-macOS-arm64.txt` or `SHA256SUMS-macOS-x86_64.txt` and notices ZIP.
+Open the DMG and drag `OpenHeadMouse.app` into Applications. The app is ad-hoc signed,
+not notarized; macOS will warn that Apple cannot verify it. After attempting to open it,
+use **System Settings > Privacy & Security > Open Anyway** to approve it if you trust
+the download. The ZIP is a portable command-line executable, not an installer.
 
 The Windows application is built without a console window. The Fitts' Law suite and
 session viewer run within it without opening a separate terminal. Standalone modules

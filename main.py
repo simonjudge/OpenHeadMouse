@@ -27,7 +27,7 @@ import numpy as np
 
 from core import recording_paths
 
-__version__ = "0.2.0-rc.3"
+__version__ = "0.2.0-rc.4"
 
 _BUNDLED_CONFIG_PATH = Path(__file__).parent / "config.json"
 
