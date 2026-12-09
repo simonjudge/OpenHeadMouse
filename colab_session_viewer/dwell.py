@@ -175,6 +175,9 @@ def _trial_dwell(session: Session, trial: TrialResult, dwell_time_s: float) -> d
         if period[0][0] >= -1e-9:
             run = _window_points(points[:, 0], points[:, 1:], max(0.0, period[0][0]), duration)
             result["dwell_period_cursor_path_px_mean"] = float(np.linalg.norm(np.diff(run, axis=0), axis=1).sum())
+            result["dwell_period_cursor_x_range_px_mean"], result["dwell_period_cursor_y_range_px_mean"] = (
+                float(value) for value in np.ptp(run, axis=0)
+            )
     if not session.samples or trial.start_host_time is None:
         return result
     if any(sample.host_time is None for sample in session.samples):
@@ -239,6 +242,8 @@ DWELL_FIELDS = {
     "dwell_head_path_deg_mean": "Average total 3D head rotation during inside-target visits, in degrees, using quaternion angular steps and interpolated boundaries. No movement across outside-target gaps is counted.",
     "dwell_times_s": "Distinct configured dwell times in seconds from the participant's dwell-labelled session metadata, including sessions without analysed targets. Values are listed, not averaged.",
     "dwell_period_cursor_path_px_mean": "Average cursor distance in pixels from click time minus the session's configured dwell time to click time, including movement outside the target. Estimated from recorded cursor samples.",
+    "dwell_period_cursor_x_range_px_mean": "Average per-target horizontal cursor range (maximum minus minimum x) in pixels during the click-relative dwell period, estimated from recorded cursor samples.",
+    "dwell_period_cursor_y_range_px_mean": "Average per-target vertical cursor range (maximum minus minimum y) in pixels during the click-relative dwell period, estimated from recorded cursor samples.",
     "dwell_period_head_path_deg_mean": "Average total 3D head rotation in degrees from click time minus the session's configured dwell time to click time. Estimated using quaternion angular steps and interpolated boundaries.",
     "dwell_settling_s_mean": "Average per-target time from first target contact to click time minus configured dwell time. Cursor entry is estimated from samples, including tangency. Negative values mean the dwell period began before first contact; misses can contribute.",
 }
@@ -249,7 +254,7 @@ DWELL_LABELS = {
     "nodwell_unknown_count": "Unknown selection targets",
     "mtnodwell_s": "MTnodwell average (s)",
     "nodwell_throughput_bits_per_s": "No-dwell throughput (bits/s)",
-    "dwell_trial_count": "Dwell targets",
+    "dwell_trial_count": "Dwell targets included",
     "dwell_cursor_trial_count": "Dwell cursor estimate targets",
     "dwell_inside_trial_count": "Inside-target movement estimate targets",
     "dwell_head_trial_count": "Dwell head estimate targets",
@@ -264,13 +269,19 @@ DWELL_LABELS = {
     "dwell_head_path_deg_mean": "Inside-target head rotation average (deg)",
     "dwell_times_s": "Dwell time (s)",
     "dwell_period_cursor_path_px_mean": "Dwell-period cursor path average (px)",
+    "dwell_period_cursor_x_range_px_mean": "Dwell-period cursor horizontal range average (px)",
+    "dwell_period_cursor_y_range_px_mean": "Dwell-period cursor vertical range average (px)",
     "dwell_period_head_path_deg_mean": "Dwell-period head rotation average (deg)",
     "dwell_settling_s_mean": "Dwell settling time average (s)",
 }
 
 NODWELL_FITTS_FIELDS = ("mtnodwell_s", "nodwell_throughput_bits_per_s")
 NODWELL_EQUIVALENTS = dict(zip(("mean_movement_time_s", "throughput_bits_per_s"), NODWELL_FITTS_FIELDS))
-DWELL_BEHAVIOUR_FIELDS = tuple(key for key in DWELL_FIELDS if key not in NODWELL_FITTS_FIELDS)
+DWELL_COUNT_FIELDS = tuple(key for key in DWELL_FIELDS if key.endswith("_count"))
+DWELL_BEHAVIOUR_FIELDS = tuple(
+    key for key in DWELL_FIELDS
+    if key not in NODWELL_FITTS_FIELDS and (key not in DWELL_COUNT_FIELDS or key == "dwell_trial_count")
+)
 
 
 def selection_summary(sessions: list[Session], trials: list[TrialResult]) -> dict:

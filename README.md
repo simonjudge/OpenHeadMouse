@@ -254,7 +254,8 @@ and per-test contributions are reported.
 The **No-Dwell stats** table reports adjusted timing and throughput, retaining
 original results in the Fitts table. Cursor/head movement, settling estimates
 and counts appear by default in a separate **Dwell behaviour stats**
-table (including session-level views), with **-** for inapplicable
+table (including session-level views), with detailed contributing counts under
+**Table Notes** and **-** for inapplicable
 non-dwell fields rather than zero. Individual imports and ZIP
 review rows accept a selection method and configured dwell duration; manifests
 preserve these as `selection_method` and `dwell_time_s` (seconds). Unknown methods

@@ -990,8 +990,8 @@ def test_split_tables_keep_one_row_per_participant_and_rom_task_only(tmp_path):
     assert "<h3>Table 6: Fitts stats</h3>" in fitts_markup
     assert "<h3>Table 2: Initial head positions</h3>" not in fitts_markup
     markup = head_markup + fitts_markup + viewer.clutch_table.value
-    assert markup.count('class="report-data"') == 18
-    assert markup.count('class="field-key"') == 10
+    assert markup.count('class="report-data"') == 19
+    assert markup.count('class="field-key"') == 11
     assert markup.count('class="session-details"') == 8
     assert markup.count("<svg ") == 5  # Four reference views plus the participant pose.
     assert markup.index("<svg ") > markup.index("<h3>Table 2: Initial head positions</h3>")
@@ -1257,7 +1257,7 @@ def test_collapsed_reference_sources_and_complete_field_keys(tmp_path):
     assert parser.details
     assert all("open" not in attrs for attrs in parser.details)
     assert all("font-weight:bold" in attrs["style"] for attrs in parser.headers)
-    assert markup.count(": Field key</h4>") == 10
+    assert markup.count(": Field key</h4>") == 11
     assert all(fields in parser.table_columns for fields in parser.field_keys)
     assert all(len(fields) == len(set(fields)) for fields in parser.field_keys)
     for table in participant_tables(viewer.summary_rows()).values():

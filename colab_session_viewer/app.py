@@ -32,7 +32,7 @@ from colab_session_viewer.clutch_experiments import (
     local_direction_estimates, path_image, read_labels, rule_estimates, visual_estimates, visual_shape_estimates,
 )
 from colab_session_viewer.dwell import (
-    DWELL_BEHAVIOUR_FIELDS, NODWELL_EQUIVALENTS, NODWELL_FITTS_FIELDS, SELECTION_METHODS,
+    DWELL_BEHAVIOUR_FIELDS, DWELL_COUNT_FIELDS, NODWELL_EQUIVALENTS, NODWELL_FITTS_FIELDS, SELECTION_METHODS,
 )
 from fitts_law.clutch import DEFAULT_CLUTCH_SETTINGS, ClutchSettings
 
@@ -1001,6 +1001,20 @@ class NotebookViewer:
             else:
                 notes += self._notes_details(descriptions[label])
             notes += self._session_details(session_rows, number) + conditions
+            if label == "Dwell behaviour stats":
+                count_rows = [
+                    {"participant": row["participant"], "session": row.get("session"),
+                     **{key: row.get(key) for key in DWELL_COUNT_FIELDS}}
+                    for row in [*rows, *per_session]
+                ]
+                notes += (
+                    f"<h4>Table {number}c: Dwell contributing target counts</h4>"
+                    "<p>Blank session names indicate participant totals; named sessions are individual "
+                    "breakdowns, not additional observations. Counts explain the denominators and omissions "
+                    "for dwell and no-dwell measures.</p>" +
+                    self._table_html(count_rows, "dwell_behaviour_counts.csv", "Download dwell counts CSV",
+                                     field_key_title=f"Table {number}c.1: Field key")
+                )
             if label == "Head movement stats":
                 diagnostics = [row for session in self.sessions
                                if (row := head_range_diagnostics(
@@ -1613,7 +1627,7 @@ class NotebookViewer:
                 value = row.get(column)
                 misses = row.get("misses", row.get("targets_analysed", 0) - row.get("hits", 0))
                 text = (
-                    "-" if value is None and column in (*DWELL_BEHAVIOUR_FIELDS, *NODWELL_FITTS_FIELDS)
+                    "-" if value is None and column in (*DWELL_BEHAVIOUR_FIELDS, *DWELL_COUNT_FIELDS, *NODWELL_FITTS_FIELDS)
                     else f"{100 * value:.1f}% ({misses}/{row['targets_analysed']})"
                     if column == "error_rate" and value is not None
                     else format_field(column, value)

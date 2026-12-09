@@ -79,9 +79,12 @@ followed by **(misses/contributing targets)**, e.g. **8.3% (2/24)**, and an
 unrounded fraction in CSV exports. Contributing target and miss totals are
 integer columns in these tables, including the individual-session breakdowns.
 
-The **Dwell behaviour stats** table appears by default, with counts, residence,
-settling and movement estimates, individual sessions under **Table Notes**, and
-its own CSV. It uses the same first-target and review exclusions as the main Fitts table.
+The **Dwell behaviour stats** table appears by default, with included dwell
+targets, residence, settling and movement estimates and its own CSV. Under
+**Table Notes**, individual sessions have the same columns, and **Dwell
+contributing target counts** lists participant totals and individual-session
+counts in a separate table and CSV. It uses the same first-target and review
+exclusions as the main Fitts table.
 For non-dwell/unknown selection, dwell-only fields show **-**, not zero.
 Genuine zero counts or movements for dwell selection remain zero. Numeric CSVs
 keep unavailable/inapplicable values blank, rather than inserting text dashes.
@@ -111,6 +114,11 @@ keep unavailable/inapplicable values blank, rather than inserting text dashes.
   head recording covers the full period. These estimates also apply to typing
   targets, independently of target geometry. Separate counts show cursor and
   head coverage.
+- **Dwell-period cursor horizontal and vertical ranges** are the largest minus
+  smallest sampled/interpolated cursor coordinate on each axis during that
+  same interval, averaged per eligible target. They describe the spatial
+  spread, not cumulative distance or the configured software tolerance; sparse
+  samples or timer pauses can make them differ from the actual tolerance.
 - **Settling time** is `(click time - configured dwell time) - first target
   contact time`, calculated per target then averaged. First contact is
   interpolated from cursor samples and includes tangency. It does not require

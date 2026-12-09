@@ -13,7 +13,7 @@ from colab_session_viewer.data import (
     Session, field_description, matched_fitts_rows, participant_rows, participant_tables,
 )
 from colab_session_viewer.dwell import (
-    DWELL_BEHAVIOUR_FIELDS, DWELL_FIELDS, NODWELL_FITTS_FIELDS,
+    DWELL_BEHAVIOUR_FIELDS, DWELL_COUNT_FIELDS, DWELL_FIELDS, NODWELL_FITTS_FIELDS,
     selection_settings, selection_summary, target_intervals,
 )
 from core import quaternion_math as qm
@@ -153,12 +153,29 @@ def test_stationary_cursor_residence_and_head_wrap_and_duplicate_samples():
 def test_dwell_period_counts_full_path_before_click_including_outside_target():
     session = dwell_session()
     session.trials[0] = replace(
-        dwell_trial(), trajectory=[[3, 0, 0], [3.5, 2, 0], [3.75, 0, 0]], click_pos=(2, 0),
+        dwell_trial(), trajectory=[[3, 0, 0], [3.5, 2, 1], [3.75, 0, -1]], click_pos=(2, 0),
     )
     row = selection_summary([session], session.trials)
-    assert row["dwell_period_cursor_path_px_mean"] == pytest.approx(4.4)
+    assert row["dwell_period_cursor_path_px_mean"] == pytest.approx(
+        .2 * np.sqrt(5) + np.sqrt(8) + np.sqrt(5)
+    )
+    assert row["dwell_period_cursor_x_range_px_mean"] == pytest.approx(2)
+    assert row["dwell_period_cursor_y_range_px_mean"] == pytest.approx(2)
     assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
     assert row["dwell_period_cursor_trial_count"] == row["dwell_period_head_trial_count"] == 1
+
+
+def test_dwell_period_cursor_ranges_use_interpolated_window_and_average_per_target():
+    moving = replace(
+        dwell_trial(), trajectory=[[3, -10, 30], [3.5, 0, 0], [3.75, 2, 4]],
+        click_pos=(0, 0),
+    )
+    still = replace(dwell_trial(), trajectory=[[3, 0, 0]], click_pos=(0, 0))
+    session = Session("P", "Test", trials=[moving, still], selection_method="dwell", dwell_time_s=.6)
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_cursor_x_range_px_mean"] == pytest.approx(2)
+    assert row["dwell_period_cursor_y_range_px_mean"] == pytest.approx(3)
+    assert row["dwell_period_cursor_trial_count"] == 2
 
 
 def test_dwell_period_coverage_and_typing_are_independent_of_inside_target_estimates():
@@ -167,10 +184,14 @@ def test_dwell_period_coverage_and_typing_are_independent_of_inside_target_estim
     row = selection_summary([session], session.trials)
     assert row["dwell_cursor_path_px_mean"] is None
     assert row["dwell_period_cursor_path_px_mean"] == 0
+    assert row["dwell_period_cursor_x_range_px_mean"] == 0
+    assert row["dwell_period_cursor_y_range_px_mean"] == 0
     assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
     session.trials[0].trajectory = []
     row = selection_summary([session], session.trials)
     assert row["dwell_period_cursor_path_px_mean"] is None
+    assert row["dwell_period_cursor_x_range_px_mean"] is None
+    assert row["dwell_period_cursor_y_range_px_mean"] is None
     assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
     session.samples = session.samples[:-1]
     row = selection_summary([session], session.trials)
@@ -241,8 +262,10 @@ def test_distinct_dwell_times_in_table_and_csv_are_not_averaged():
     row = participant_tables(viewer.summary_rows())["Dwell behaviour stats"][0]
     columns = list(row)
     index = columns.index("dwell_times_s")
-    assert columns[index:index + 3] == [
-        "dwell_times_s", "dwell_period_cursor_path_px_mean", "dwell_period_head_path_deg_mean",
+    assert columns[index:index + 5] == [
+        "dwell_times_s", "dwell_period_cursor_path_px_mean",
+        "dwell_period_cursor_x_range_px_mean", "dwell_period_cursor_y_range_px_mean",
+        "dwell_period_head_path_deg_mean",
     ]
     assert columns[-1] == "dwell_settling_s_mean"
     assert row["dwell_times_s"] == "1.5, 1.6"
@@ -410,14 +433,16 @@ def test_dwell_tables_are_separate_in_main_session_results_and_exports():
     ))
     assert tables["Dwell behaviour stats"][1]["dwell_times_s"] == "0.6"
     assert tables["Dwell behaviour stats"][1]["dwell_period_cursor_path_px_mean"] == 0
-    assert tables["Dwell behaviour stats"][0]["dwell_head_trial_count"] is None
-    assert tables["Dwell behaviour stats"][1]["dwell_head_trial_count"] == 0
+    assert [key for key in tables["Dwell behaviour stats"][0] if key.endswith("_count")] == ["dwell_trial_count"]
     main_fitts, main_dwell = viewer.fitts_table.value.split("<h3>Table 6: Fitts stats</h3>")[1].split(
         "<h3>Table 7: Dwell behaviour stats</h3>",
     )
     main_dwell = main_dwell.split("<h3>Table 10: Clutch stats</h3>")[0]
     assert 'title="dwell_head_trial_count:' not in main_fitts
     assert 'title="mtnodwell_s:' not in main_fitts
+    main_table = main_dwell.split('<details class="table-notes"')[0]
+    assert 'title="dwell_trial_count:' in main_table
+    assert all(f'title="{key}:' not in main_table for key in DWELL_COUNT_FIELDS if key != "dwell_trial_count")
     assert '<div class="session-details">' in main_dwell
     assert "<td>-</td>" in main_dwell
     assert "dwell_behaviour_stats.csv" in main_dwell
@@ -430,10 +455,20 @@ def test_dwell_tables_are_separate_in_main_session_results_and_exports():
     fitts_columns = list(exported[0])
     assert not set(fitts_columns) & set(DWELL_FIELDS)
     exported = csv_rows(main_dwell, "dwell_behaviour_stats.csv")
-    assert exported[0]["dwell_head_trial_count"] == ""  # Numeric exports keep missing values blank.
-    assert exported[1]["dwell_head_trial_count"] == "0"
+    assert "dwell_head_trial_count" not in exported[0]
+    assert exported[0]["dwell_trial_count"] == ""
+    assert exported[1]["dwell_trial_count"] == "1"
+    assert 'Table 7c: Dwell contributing target counts' in main_dwell
+    counts = csv_rows(main_dwell, "dwell_behaviour_counts.csv")
+    assert list(counts[0]) == ["participant", "session", *DWELL_COUNT_FIELDS]
+    assert [(row["participant"], row["session"]) for row in counts] == [
+        ("A", ""), ("B", ""), ("A", "Switch"), ("B", "Dwell"),
+    ]
+    assert counts[0]["dwell_head_trial_count"] == ""
+    assert counts[1]["dwell_head_trial_count"] == counts[3]["dwell_head_trial_count"] == "0"
+    assert counts[1]["dwell_period_cursor_trial_count"] == counts[3]["dwell_period_cursor_trial_count"] == "1"
     assert list(csv_rows(viewer.nodwell_table.value, "no_dwell_stats.csv")[0]) == fitts_columns
-    for markup in (main_fitts, main_dwell):
+    for markup in (main_fitts, main_dwell.split("<h4>Table 7c:")[0]):
         keys = re.findall(r"<code[^>]*>([^<]+)</code>", markup)
         titles = re.findall(r'<th title="([^"]+)"', markup)[:len(keys)]
         assert [title.split(": ", 1)[0] for title in titles] == keys
