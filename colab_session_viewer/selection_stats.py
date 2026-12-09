@@ -8,7 +8,7 @@ from dataclasses import replace
 import numpy as np
 
 from colab_session_viewer.data import Session, fitts_summary_row, retained_trials
-from colab_session_viewer.dwell import selection_settings, target_intervals
+from colab_session_viewer.dwell import first_target_entry, selection_settings, target_intervals
 from fitts_law.results import TrialResult
 
 
@@ -26,29 +26,7 @@ def first_entry_trial(trial: TrialResult) -> TrialResult | None:
     points, _ = target_intervals(trial)
     if not len(points):
         return None
-    centre = np.asarray(trial.target_pos)
-    radius2 = (trial.width_px / 2) ** 2
-    entry = None
-    for index, point in enumerate(points):
-        offset = point[1:] - centre
-        if float(offset @ offset) <= radius2:
-            entry = point
-            break
-        if index == len(points) - 1:
-            break
-        delta = points[index + 1, 1:] - point[1:]
-        a = float(delta @ delta)
-        if not a:
-            continue
-        b = 2 * float(offset @ delta)
-        c = float(offset @ offset) - radius2
-        discriminant = b * b - 4 * a * c
-        if discriminant < 0:
-            continue
-        fraction = (-b - math.sqrt(discriminant)) / (2 * a)
-        if 0 <= fraction <= 1:
-            entry = point + fraction * (points[index + 1] - point)
-            break
+    entry = first_target_entry(points, trial)
     if entry is None:
         return None
     time = float(entry[0])

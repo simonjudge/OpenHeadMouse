@@ -12,7 +12,6 @@ from core.recorder import RecordedSample
 def test_axis_columns_are_contiguous_and_ordered_in_every_summary_and_session_table():
     viewer = NotebookViewer()
     viewer.sessions = [Session("P", "Test")]
-    viewer.include_dwell.value = True
     tables = participant_tables(viewer.summary_rows())
     for label, rows in tables.items():
         axes = []

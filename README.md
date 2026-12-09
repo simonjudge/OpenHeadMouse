@@ -247,10 +247,10 @@ every test)**. The latter maximises equal counts within shared block/amplitude/
 width conditions and selects nearest IDs within balanced test quotas, without
 an ID cutoff. Global target exclusions apply first; remaining ID differences
 and per-test contributions are reported.
-The calculation review also offers optional **MTnodwell** and no-dwell
-throughput in the Fitts table, retaining original timing results. Cursor/head
-movement, settling estimates and counts have a separate **Dwell behaviour stats**
-table (including session-level and matched views), with **-** for inapplicable
+The **No-Dwell stats** table reports adjusted timing and throughput, retaining
+original results in the Fitts table. Cursor/head movement, settling estimates
+and counts appear by default in a separate **Dwell behaviour stats**
+table (including session-level views), with **-** for inapplicable
 non-dwell fields rather than zero. Individual imports and ZIP
 review rows accept a selection method and configured dwell duration; manifests
 preserve these as `selection_method` and `dwell_time_s` (seconds). Unknown methods

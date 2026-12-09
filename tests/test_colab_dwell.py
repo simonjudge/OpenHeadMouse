@@ -53,14 +53,13 @@ def test_inside_target_estimates_include_reentries_without_bridging_movement_gap
     assert row["mtnodwell_s"] == pytest.approx(3.4)
     assert row["dwell_inside_time_s_mean"] == pytest.approx(2.5)
     assert row["dwell_final_inside_s_mean"] == pytest.approx(1.5)
-    assert row["dwell_settling_s_mean"] == pytest.approx(2)
+    assert row["dwell_settling_s_mean"] == pytest.approx(2.9)
     assert row["dwell_cursor_path_px_mean"] == pytest.approx(3)
-    assert row["dwell_cursor_x_range_px_mean"] == pytest.approx(2)
-    assert row["dwell_cursor_y_range_px_mean"] == 0
     assert row["dwell_head_path_deg_mean"] == pytest.approx(25)
-    assert row["dwell_head_yaw_range_deg_mean"] == pytest.approx(35)
-    assert row["dwell_head_pitch_range_deg_mean"] == 0
+    assert row["dwell_times_s"] == "0.6"
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
     assert row["dwell_cursor_trial_count"] == row["dwell_head_trial_count"] == row["dwell_final_trial_count"] == 1
+    assert row["dwell_settling_trial_count"] == 1
 
 
 def test_switch_unknown_and_invalid_dwell_timing_have_explicit_denominators():
@@ -118,7 +117,8 @@ def test_missing_paths_clocks_and_final_residence_are_not_silent_zero_head_movem
     row = selection_summary([session], session.trials)
     if change == "miss":
         assert row["dwell_final_inside_s_mean"] == 0
-        assert row["dwell_settling_s_mean"] is None
+        assert row["dwell_settling_s_mean"] == pytest.approx(2.9)
+        assert row["dwell_settling_trial_count"] == 1
         assert row["dwell_final_trial_count"] == 0
     else:
         assert row["dwell_head_path_deg_mean"] is None
@@ -126,6 +126,8 @@ def test_missing_paths_clocks_and_final_residence_are_not_silent_zero_head_movem
     if change in ("no_path", "typing"):
         assert row["dwell_cursor_trial_count"] == 0
         assert row["dwell_cursor_path_px_mean"] is None
+        assert row["dwell_settling_s_mean"] is None
+        assert row["dwell_settling_trial_count"] == 0
     if change == "typing":
         assert row["dwell_unsupported_trial_count"] == 1
 
@@ -143,9 +145,116 @@ def test_stationary_cursor_residence_and_head_wrap_and_duplicate_samples():
     row = selection_summary([session], session.trials)
     assert row["dwell_cursor_path_px_mean"] == 0
     assert row["dwell_inside_time_s_mean"] == 4
-    assert row["dwell_settling_s_mean"] == 0
+    assert row["dwell_settling_s_mean"] == pytest.approx(3.4)
     assert row["dwell_head_path_deg_mean"] == pytest.approx(8)
-    assert row["dwell_head_yaw_range_deg_mean"] == pytest.approx(8)
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(1.2)
+
+
+def test_dwell_period_counts_full_path_before_click_including_outside_target():
+    session = dwell_session()
+    session.trials[0] = replace(
+        dwell_trial(), trajectory=[[3, 0, 0], [3.5, 2, 0], [3.75, 0, 0]], click_pos=(2, 0),
+    )
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_cursor_path_px_mean"] == pytest.approx(4.4)
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
+    assert row["dwell_period_cursor_trial_count"] == row["dwell_period_head_trial_count"] == 1
+
+
+def test_dwell_period_coverage_and_typing_are_independent_of_inside_target_estimates():
+    session = dwell_session()
+    session.trials[0].block_type = "typing"
+    row = selection_summary([session], session.trials)
+    assert row["dwell_cursor_path_px_mean"] is None
+    assert row["dwell_period_cursor_path_px_mean"] == 0
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
+    session.trials[0].trajectory = []
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_cursor_path_px_mean"] is None
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(6)
+    session.samples = session.samples[:-1]
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_head_path_deg_mean"] is None
+    assert row["dwell_period_head_trial_count"] == 0
+
+
+def test_dwell_period_requires_coverage_and_lists_distinct_session_durations():
+    first = dwell_session()
+    short = replace(dwell_trial(), end_time=10.4, end_host_time=1000.4,
+                    movement_time_s=.4, trajectory=[[.2, 0, 0]])
+    first.trials.append(short)
+    second = replace(dwell_session(), name="Other", dwell_time_s=1.0)
+    trials = first.trials + second.trials
+    row = selection_summary([first, second], trials)
+    assert row["dwell_times_s"] == "0.6, 1.0"
+    assert row["dwell_period_cursor_trial_count"] == row["dwell_period_head_trial_count"] == 2
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(8)
+    short_row = selection_summary([first], [short])
+    assert short_row["dwell_times_s"] == "0.6"
+    assert short_row["dwell_period_cursor_path_px_mean"] is None
+    assert short_row["dwell_period_head_path_deg_mean"] is None
+
+
+def test_dwell_period_head_uses_host_click_time_and_can_start_before_trial():
+    session = dwell_session()
+    session.trials[0] = replace(
+        dwell_trial(), end_time=10.4, end_host_time=1000.5,
+        movement_time_s=.4, trajectory=[[.2, 0, 0]],
+    )
+    session.samples = [
+        RecordedSample(time, *qm.from_euler_zyx(np.radians(yaw), 0, 0), yaw, 0, 0,
+                       host_time=1000 + time)
+        for time, yaw in ((-.25, -2.5), (0, 0), (.25, 2.5), (.5, 20))
+    ]
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_cursor_path_px_mean"] is None
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(21)
+    assert row["dwell_period_head_trial_count"] == 1
+    session.trials[0].end_host_time = None
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(15)
+
+
+def test_dwell_period_equal_to_trial_duration_and_reversing_head_motion():
+    session = dwell_session()
+    session.trials[0] = replace(
+        dwell_trial(), end_time=10.6, end_host_time=1000.6, movement_time_s=.6,
+        trajectory=[[.3, 0, 0]], click_pos=(0, 0),
+    )
+    session.samples = [
+        RecordedSample(time, *qm.from_euler_zyx(np.radians(yaw), 0, 0), yaw, 0, 0,
+                       host_time=1000 + time)
+        for time, yaw in ((0, 0), (.3, 10), (.6, 0), (1, 0))
+    ]
+    row = selection_summary([session], session.trials)
+    assert row["dwell_period_cursor_path_px_mean"] == pytest.approx(2)
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx(20)
+
+
+def test_distinct_dwell_times_in_table_and_csv_are_not_averaged():
+    first = replace(dwell_session(), name="One", dwell_time_s=1.5)
+    second = replace(dwell_session(), name="Two", dwell_time_s=1.6)
+    third = replace(dwell_session(), name="Three", dwell_time_s=1.5)
+    viewer = NotebookViewer()
+    viewer.sessions = [first, second, third]
+    viewer._refresh_table()
+    row = participant_tables(viewer.summary_rows())["Dwell behaviour stats"][0]
+    columns = list(row)
+    index = columns.index("dwell_times_s")
+    assert columns[index:index + 3] == [
+        "dwell_times_s", "dwell_period_cursor_path_px_mean", "dwell_period_head_path_deg_mean",
+    ]
+    assert columns[-1] == "dwell_settling_s_mean"
+    assert row["dwell_times_s"] == "1.5, 1.6"
+    assert row["dwell_period_head_path_deg_mean"] == pytest.approx((15 + 16 + 15) / 3)
+    assert "Dwell time (s)" in viewer.fitts_table.value
+    assert "<td>1.5, 1.6</td>" in viewer.fitts_table.value
+    encoded = re.search(r'download="dwell_behaviour_stats.csv" href="data:text/csv;base64,([^"]+)',
+                        viewer.fitts_table.value)[1]
+    exported = list(csv.DictReader(io.StringIO(base64.b64decode(encoded).decode("utf-8-sig"))))
+    assert exported[0]["dwell_times_s"] == "1.5, 1.6"
+    assert list(exported[0])[-1] == "dwell_settling_s_mean"
+    assert selection_summary([first, second, third], [])["dwell_times_s"] == "1.5, 1.6"
 
 
 def test_no_target_entry_has_zero_residence_but_no_movement_or_settling_estimate():
@@ -157,6 +266,23 @@ def test_no_target_entry_has_zero_residence_but_no_movement_or_settling_estimate
     assert row["dwell_inside_time_s_mean"] == row["dwell_final_inside_s_mean"] == 0
     assert row["dwell_cursor_path_px_mean"] is None
     assert row["dwell_settling_s_mean"] is None
+    assert row["dwell_settling_trial_count"] == 0
+
+
+def test_settling_uses_first_contact_and_preserves_negative_values():
+    tangent = replace(
+        dwell_trial(), start_pos=(-2, 1), click_pos=(2, 1),
+        trajectory=[[1, 2, 1]], hit=False,
+    )
+    first = Session("P", "First", trials=[tangent], selection_method="dwell", dwell_time_s=3.75)
+    second = Session("P", "Second", trials=[replace(tangent)], selection_method="dwell", dwell_time_s=1.5)
+    first_row = selection_summary([first], first.trials)
+    assert first_row["dwell_settling_s_mean"] == pytest.approx(-.25)
+    assert first_row["dwell_settling_trial_count"] == 1
+    assert first_row["dwell_final_trial_count"] == first_row["dwell_inside_trial_count"] == 0
+    row = selection_summary([first, second], first.trials + second.trials)
+    assert row["dwell_settling_s_mean"] == pytest.approx((-.25 + 2.0) / 2)
+    assert row["dwell_settling_trial_count"] == 2
 
 
 def test_bad_cursor_times_are_an_explicit_analysis_error():
@@ -245,7 +371,7 @@ def test_matching_subsets_all_new_measures_without_changing_main_results(method)
     assert participant_rows(sessions, include_dwell=True) == original
 
 
-def test_optional_dwell_results_flow_to_main_session_matched_tables_and_csvs():
+def test_dwell_results_flow_to_main_session_matched_tables_and_csvs():
     first = Session("A", "Test", trials=[dwell_trial(), replace(dwell_trial(), click_pos=(.2, 0))],
                     fitts_filename="a.json", selection_method="external_switch")
     second = replace(first, participant="B", fitts_filename="b.json", selection_method="dwell", dwell_time_s=.6,
@@ -253,12 +379,8 @@ def test_optional_dwell_results_flow_to_main_session_matched_tables_and_csvs():
     viewer = NotebookViewer()
     viewer.sessions = [first, second]
     viewer._refresh_table()
-    original = viewer.summary_rows()
-    viewer.include_dwell.value = True
     assert "dwell_inside_time_s_mean" in viewer.fitts_table.value
     assert 'title="mtnodwell_s:' not in viewer.fitts_table.value
-    for old, new in zip(original, viewer.summary_rows()):
-        assert all(new[key] == value for key, value in old.items())
     for method in ("strict_id", "target_conditions"):
         rows = matched_fitts_rows(viewer.sessions, method=method, include_dwell=True)
         assert rows[0]["mtnodwell_s"] is None
@@ -270,8 +392,6 @@ def test_optional_dwell_results_flow_to_main_session_matched_tables_and_csvs():
     # No-dwell MT lives in its own table; participant and individual-session rows agree.
     assert "no_dwell_stats.csv" in viewer.nodwell_table.value
     assert viewer.nodwell_table.value.count("<td>3.4</td>") >= 2
-    viewer.include_dwell.value = False
-    assert viewer.summary_rows() == original
 
 
 def test_dwell_tables_are_separate_in_main_session_results_and_exports():
@@ -280,10 +400,16 @@ def test_dwell_tables_are_separate_in_main_session_results_and_exports():
                     trials=[replace(dwell_trial())])
     viewer = NotebookViewer()
     viewer.sessions = [switch, dwell]
-    viewer.include_dwell.value = True
+    viewer._refresh_table()
     tables = participant_tables(viewer.summary_rows())
     assert not set(tables["Fitts stats"][0]) & set(DWELL_FIELDS)
     assert list(tables["Dwell behaviour stats"][0]) == ["participant", *DWELL_BEHAVIOUR_FIELDS]
+    assert all(key not in tables["Dwell behaviour stats"][0] for key in (
+        "dwell_cursor_x_range_px_mean", "dwell_cursor_y_range_px_mean",
+        "dwell_head_yaw_range_deg_mean", "dwell_head_pitch_range_deg_mean", "dwell_head_roll_range_deg_mean",
+    ))
+    assert tables["Dwell behaviour stats"][1]["dwell_times_s"] == "0.6"
+    assert tables["Dwell behaviour stats"][1]["dwell_period_cursor_path_px_mean"] == 0
     assert tables["Dwell behaviour stats"][0]["dwell_head_trial_count"] is None
     assert tables["Dwell behaviour stats"][1]["dwell_head_trial_count"] == 0
     main_fitts, main_dwell = viewer.fitts_table.value.split("<h3>Table 6: Fitts stats</h3>")[1].split(
@@ -312,8 +438,6 @@ def test_dwell_tables_are_separate_in_main_session_results_and_exports():
         titles = re.findall(r'<th title="([^"]+)"', markup)[:len(keys)]
         assert [title.split(": ", 1)[0] for title in titles] == keys
         assert all(len(title.split(": ", 1)[1]) >= 12 for title in titles)
-    viewer.include_dwell.value = False
-    assert "Dwell behaviour stats" not in viewer.fitts_table.value
 
 
 @pytest.mark.parametrize("method", ["external_switch", "mouse", "other", "unknown"])

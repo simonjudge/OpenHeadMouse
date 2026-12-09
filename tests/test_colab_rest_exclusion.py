@@ -268,7 +268,7 @@ def test_collapsed_session_tables_match_calculations_settings_and_keep_participa
     expected = []
     for session in sessions:
         expected.append(participant_tables(participant_rows(
-            [session], viewer.exclusions, initial_rest_exclude_s=1, head_opening_exclude_s=1,
+            [session], viewer.exclusions, initial_rest_exclude_s=1, head_opening_exclude_s=1, include_dwell=True,
         )))
     assert len(parser.details) == len(expected[0])
     for table_index, label in enumerate(expected[0]):
@@ -284,7 +284,8 @@ def test_collapsed_session_tables_match_calculations_settings_and_keep_participa
             misses = values.get("misses", values.get("targets_analysed", 0) - values.get("hits", 0))
             assert actual[2:] == [
                 f"{100 * value:.1f}% ({misses}/{values['targets_analysed']})"
-                if key == "error_rate" and value is not None else viewer_data.format_field(key, value)
+                if key == "error_rate" and value is not None else
+                "-" if label == "Dwell behaviour stats" and value is None else viewer_data.format_field(key, value)
                 for key, value in values.items() if key != "participant"
             ]
     assert "&lt;One&gt;" in viewer.table.value

@@ -79,10 +79,9 @@ followed by **(misses/contributing targets)**, e.g. **8.3% (2/24)**, and an
 unrounded fraction in CSV exports. Contributing target and miss totals are
 integer columns in these tables, including the individual-session breakdowns.
 
-In **Fitts calculation review**, enable **Show dwell behaviour estimates** to add
-the counts, residence, settling and movement estimates in a separate **Dwell
-behaviour stats** table with individual sessions under **Table Notes** and its own
-CSV. It uses the same first-target and review exclusions as the main Fitts table.
+The **Dwell behaviour stats** table appears by default, with counts, residence,
+settling and movement estimates, individual sessions under **Table Notes**, and
+its own CSV. It uses the same first-target and review exclusions as the main Fitts table.
 For non-dwell/unknown selection, dwell-only fields show **-**, not zero.
 Genuine zero counts or movements for dwell selection remain zero. Numeric CSVs
 keep unavailable/inapplicable values blank, rather than inserting text dashes.
@@ -98,17 +97,35 @@ keep unavailable/inapplicable values blank, rather than inserting text dashes.
   divided by their average MTnodwell. A zero mean yields a blank throughput,
   not infinity. The **Contributing targets and omissions** list under **Table Notes** shows
   the available, contributing, unknown-method and too-short counts.
+- **Dwell time (s)** lists the distinct configured durations from the manifest
+  or import settings for the participant's dwell-labelled sessions, including
+  sessions with no analysed targets. Different values are listed, not averaged.
 - Dwell attempts are estimated as **all cursor visits inside the target**,
-  summing time across visits. Cursor path length, horizontal/vertical ranges,
-  total 3D head rotation and yaw/pitch/roll ranges are averaged per target.
-  Path lengths never bridge exits/re-entries. Axis ranges cover all visits.
-- **Settling time** is first target entry to the beginning of the final
-  uninterrupted inside-target period, including exits and returns. **Final
-  inside duration** runs from that final entry to selection; a selection outside
-  the target has zero final residence and no settling estimate.
+  summing time across visits. Cursor path length and total 3D head rotation are
+  averaged per target. These paths never bridge exits/re-entries.
+- **Dwell-period cursor path** and **head rotation** use the complete interval
+  from click time minus that session's configured dwell time to click time,
+  including movement outside the target. Each is averaged per eligible target.
+  Cursor data is recorded per trial, so its estimate is unavailable if the
+  period begins before the trial. Head movement can still be estimated if the
+  head recording covers the full period. These estimates also apply to typing
+  targets, independently of target geometry. Separate counts show cursor and
+  head coverage.
+- **Settling time** is `(click time - configured dwell time) - first target
+  contact time`, calculated per target then averaged. First contact is
+  interpolated from cursor samples and includes tangency. It does not require
+  selection inside the target; a negative value means the dwell period began
+  before first contact. Without a recorded path or contact, settling is
+  unavailable. The settling count shows contributing targets.
+- **Final inside duration** runs from the final uninterrupted target entry to
+  selection; a selection outside the target has zero final residence.
 
-These are trajectory-based proxies, **not recorded software dwell-timer
-events**. Target residence is not guaranteed to exceed configured dwell time:
+The configured dwell time is a setting, not an estimate; the dwell period is
+defined as click time minus that setting through click time. The movement
+within this period is estimated from sampled data. The period is not a recorded
+software timer event; if a timer is paused or reset, it may differ from the
+actual timer interval. Inside-target residence is also a trajectory-based
+estimate and is not guaranteed to exceed configured dwell time:
 the software can use a separate stability region, and a selection may miss.
 Cursor boundaries are linearly interpolated between recorded samples, adding
 the saved start position at trial start and click position at selection.
@@ -117,10 +134,12 @@ regions use radius width/2, matching pointing-task hit testing; typing targets
 have different rectangular regions and are explicitly counted as unsupported
 for spatial estimates (their timing can still be adjusted).
 
-Head estimates require host timestamps and full head coverage of the
-inside-target intervals. Quaternion boundary rotations are interpolated; axis
-ranges use unwrapped recorded Euler angles. Missing/partial coverage and missing
-cursor paths give blank estimates with contributing-target counts, not zero
+Head estimates require host timestamps and full head coverage of the relevant
+inside-target intervals or click-relative dwell period. The head period uses the
+recorded host-clock click time when available, otherwise the trial-relative
+click time aligned to the trial's host-clock start. Quaternion boundary
+rotations are interpolated; rotation sums can include tracker noise and depend
+on sampling. Missing/partial coverage and missing cursor paths give blank estimates with contributing-target counts, not zero
 movement. Means pool available per-target estimates, not duration-weighted means.
 First-target exclusions apply first, followed by individual review exclusions.
 The existing recording-opening
@@ -571,7 +590,7 @@ plot), file/session, within-file target number, measurement, mean, SD and z-scor
 
 All **Include** checkboxes start checked. Untick individual candidates to remove
 them from main Fitts, no-dwell and first-entry results, including per-session
-tables, counts, optional dwell behaviour, condition analysed counts and CSVs.
+tables, counts, dwell behaviour, condition analysed counts and CSVs.
 Decisions persist within this viewer instance across settings changes; **Include
 all reviewed targets** restores them. First-N-excluded targets cannot be
 reintroduced by a review checkbox. Raw trials, playback, cursor-path plots and

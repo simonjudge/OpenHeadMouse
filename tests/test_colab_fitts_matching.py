@@ -304,6 +304,7 @@ def test_calculation_review_stays_collapsed_without_matching_controls():
     review = viewer.fitts_calculation_review
     assert review.get_title(0) == "Fitts calculation review"
     assert review.selected_index is None
-    assert viewer.include_dwell in review.children[0].children
+    assert not any("dwell behaviour" in getattr(control, "description", "").lower()
+                   for control in review.children[0].children)
     assert not any("Matching" in getattr(control, "description", "")
                    for control in review.children[0].children)

@@ -42,3 +42,27 @@ merged release assets do not overwrite each other. The DMGs contain
 Non-Windows release builds require a prebuilt SentencePiece wheel rather than
 compiling it from source. Compatibility with macOS 14 must still be checked on
 each architecture before claiming support.
+
+### Preflight and recovery
+
+Before creating a release tag, run `python main.py --version` in the release
+environment and confirm it exactly matches the intended tag without its leading
+`v`. Before tagging, run the **Build and Release Executables** workflow manually
+on a branch whose tip is the intended commit. A branch run builds and smoke-tests
+all four platforms without creating a release, but does not validate the
+tag/version match. Do not select a tag for this preflight: a run on a tag can
+create a draft release.
+
+If a tagged run fails, inspect the failed job and its annotations before retrying.
+For a transient hosted-runner failure such as lost communication, use **Re-run
+failed jobs** in GitHub Actions (or `gh run rerun RUN_ID --failed`); this reuses
+the successful jobs' artifacts. A retry uses the original tagged commit and
+workflow, so code or workflow fixes require a new commit and a new version/tag.
+Do not move an existing release tag.
+
+Release artifacts expire after seven days. If any successful platform's artifacts
+have expired, rerun all jobs on the original run (`gh run rerun RUN_ID`) rather
+than only the failed jobs, subject to GitHub's 30-day rerun limit. The release
+job checks that all expected assets are present before creating a draft. Always
+inspect the draft, its checksums and the release checklist; a passing build is
+not approval to publish.

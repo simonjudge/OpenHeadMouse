@@ -151,11 +151,6 @@ class NotebookViewer:
         self._cursor_path_controls: dict[str, CursorPathControl] = {}
         self.nodwell_table = widgets.HTML()
         self.first_entry_table = widgets.HTML()
-        self.include_dwell = widgets.Checkbox(
-            value=False, description="Show dwell behaviour estimates",
-            indent=False, layout=widgets.Layout(width="auto"),
-        )
-        self.include_dwell.observe(self._refresh_after_analysis_change, names="value")
         self.initial_rest_exclude = widgets.BoundedFloatText(
             value=1.0, min=0.0, max=1e6, step=0.1,
             description="Skip opening of each hold (s):",
@@ -269,16 +264,6 @@ class NotebookViewer:
                 '<a href="https://www.yorku.ca/mack/FittsLawSoftware/doc/Throughput.html" target="_blank">'
                 "Reference: MacKenzie, Throughput calculation and geometry</a>.</p>"
                 "<p>Review exclusions never change original target distances or IDs.</p>"
-            ),
-            self.include_dwell,
-            widgets.HTML(
-                "<p>Selection method and dwell duration come from each imported session's labels. "
-                "Unknown methods are not assumed non-dwell. Original MT/throughput stay unchanged. "
-                "MT shorter than configured dwell is flagged and omitted only from adjusted timing. "
-                "Inside-target visits estimate dwell attempts, not the software timer: all visits contribute "
-                "to cursor/head movement, while final uninterrupted residence and first-entry-to-final-residence "
-                "settling are reported separately. Target residence need not exceed configured dwell time. "
-                "Head estimates require shared-clock coverage; missing paths/coverage remain blank.</p>"
             ),
         ])], selected_index=None)
         self.fitts_calculation_review.set_title(0, "Fitts calculation review")
@@ -793,13 +778,13 @@ class NotebookViewer:
     def summary_rows(self):
         """Calculate main participant rows using global exclusions, never matching.
 
-        Delegate formulas/aggregation to data.participant_rows; include_dwell
-        adds measures without changing the original Fitts/head results.
+        Delegate formulas/aggregation to data.participant_rows, adding dwell
+        measures without changing the original Fitts/head results.
         """
         return participant_rows(
             self.sessions, self.exclusions, initial_rest_exclude_s=self.initial_rest_exclude.value,
             head_opening_exclude_s=self.head_opening_exclude.value,
-            include_dwell=self.include_dwell.value,
+            include_dwell=True,
             excluded_trial_ids=self._excluded_fitts_trials,
             clutch_settings=self.clutch_settings,
         )
@@ -855,7 +840,7 @@ class NotebookViewer:
             row = participant_rows(
                 [session], self.exclusions, initial_rest_exclude_s=self.initial_rest_exclude.value,
                 head_opening_exclude_s=self.head_opening_exclude.value,
-                include_dwell=self.include_dwell.value,
+                include_dwell=True,
                 excluded_trial_ids=self._excluded_fitts_trials,
                 clutch_settings=self.clutch_settings,
             )[0]
@@ -929,6 +914,9 @@ class NotebookViewer:
             "Dwell behaviour stats": (
                 "Uses analysed dwell targets after first-target and review exclusions. "
                 "Inside-target visits estimate dwell attempts, not software timer events. "
+                "The dwell period runs from click time minus the configured dwell time to click time; "
+                "movement is estimated from samples. "
+                "This click-relative period is not a recorded software timer event. "
                 "Non-dwell sessions do not contribute zeros. Coverage counts identify each estimate's "
                 "contributing targets."
             ),
@@ -1653,7 +1641,8 @@ class NotebookViewer:
             f'<h4>{html.escape(field_key_title)}</h4>'
             '<p>Definitions apply to both participant and individual-session rows. '
             'Blank or &ldquo;-&rdquo; means unavailable, not zero. Measurements use 1 decimal place; '
-            'target counts are integers and clutch settings retain their entered precision. Calculations retain precision. '
+            'target counts are integers, and configured dwell times and clutch settings retain their precision. '
+            'Calculations retain precision. '
             'Error rates display as % (misses/targets); CSVs retain unrounded fractions.</p>'
             '<div style="max-width:100%;overflow-x:auto">'
             '<table class="field-key" style="width:100%;border-collapse:collapse;table-layout:auto;'

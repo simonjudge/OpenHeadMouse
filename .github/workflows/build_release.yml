@@ -87,7 +87,14 @@ jobs:
       - name: Check tag matches application version
         if: github.ref_type == 'tag'
         shell: bash
-        run: test "$(python main.py --version)" = "${{ steps.ver.outputs.version }}"
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          APP_VERSION="$(python main.py --version)"
+          if [ "$APP_VERSION" != "$RELEASE_VERSION" ]; then
+            echo "::error::Release tag version $RELEASE_VERSION does not match application version $APP_VERSION"
+            exit 1
+          fi
 
       - name: Build full OpenHeadMouse
         shell: bash
@@ -290,6 +297,22 @@ jobs:
           pattern: "*-release-assets"
           path: release-assets
           merge-multiple: true
+
+      - name: Verify all platform assets are present
+        shell: bash
+        run: |
+          for file in \
+            OpenHeadMouse-windows-amd64.exe OpenHeadMouse-windows-amd64-setup.exe \
+            OpenHeadMouse-linux-amd64 OpenHeadMouse-linux-amd64.deb \
+            OpenHeadMouse-macos-arm64 OpenHeadMouse-macos-arm64.dmg \
+            OpenHeadMouse-macos-x86_64 OpenHeadMouse-macos-x86_64.dmg \
+            release-notices-{Windows,Linux,macOS-arm64,macOS-x86_64}.zip \
+            SHA256SUMS-{Windows,Linux,macOS-arm64,macOS-x86_64}.txt; do
+            if [ ! -s "release-assets/$file" ]; then
+              echo "::error::Missing or empty release asset: $file. Check artifact expiration and rerun all build jobs if necessary."
+              exit 1
+            fi
+          done
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2

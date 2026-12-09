@@ -110,7 +110,7 @@ def test_error_percentages_show_actual_subset_numerator_denominator_and_counts_a
         assert "." not in row["targets_analysed"] and "." not in row["misses"]
         assert float(row["error_rate"]) == int(row["misses"]) / int(row["targets_analysed"])
         if filename == "fitts_stats.csv":
-            markup = markup.split("<h3>Table 10: Clutch stats</h3>")[0]
+            markup = markup.split("<h3>Table 7: Dwell behaviour stats</h3>")[0]
         session_table = markup.split('<div class="session-details">')[-1]
         assert re.search(r"\d+\.\d% \(\d+/\d+\)", session_table)
     viewer.exclude_targets.value = 1
